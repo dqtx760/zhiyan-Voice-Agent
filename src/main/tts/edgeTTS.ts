@@ -6,7 +6,8 @@ import { EdgeTTS } from "node-edge-tts";
 import { config } from "../config/env";
 import { log } from "../utils/logger";
 
-const TTS_DIR = path.join(os.tmpdir(), "diri-tts");
+// Use a consistent temp directory for TTS files
+const TTS_DIR = path.join(os.tmpdir(), "daisy-tts");
 
 // Clean old files on startup (in case of crash)
 export function startTTSCleanup(): void {
@@ -40,13 +41,15 @@ export class EdgeTTSPlayer extends EventEmitter {
     }
 
     this.emit("start");
+    log(`[TTS] Starting synthesis, voice: ${config.tts.voice}, rate: ${config.tts.rate}`);
 
     if (!fs.existsSync(TTS_DIR)) {
       fs.mkdirSync(TTS_DIR, { recursive: true });
     }
 
-    const fileName = `diri-tts-${Date.now()}.mp3`;
+    const fileName = `daisy-tts-${Date.now()}.mp3`;
     const filePath = path.join(TTS_DIR, fileName);
+    log(`[TTS] Output file: ${filePath}`);
 
     try {
       let retries = 3;
@@ -54,14 +57,16 @@ export class EdgeTTSPlayer extends EventEmitter {
       while (retries > 0) {
         try {
           const tts = new EdgeTTS({ voice: config.tts.voice, rate: config.tts.rate });
+          log(`[TTS] Calling EdgeTTS.ttsPromise...`);
           await tts.ttsPromise(text, filePath);
+          log(`[TTS] Synthesis complete: ${filePath}`);
           lastError = null;
           break;
         } catch (error) {
           lastError = error;
           retries--;
+          log(`[TTS] Synthesis failed: ${error instanceof Error ? error.message : String(error)}. Retries left: ${retries}`);
           if (retries > 0) {
-            log(`TTS speak failed: ${error instanceof Error ? error.message : String(error)}. Retrying in 500ms (${retries} attempts left)...`);
             await new Promise(resolve => setTimeout(resolve, 500));
           }
         }
@@ -75,11 +80,14 @@ export class EdgeTTSPlayer extends EventEmitter {
         return;
       }
 
+      log(`[TTS] Emitting play event: ${filePath}`);
       this.emit("play", filePath);
     } catch (error) {
       fs.promises.unlink(filePath).catch(() => {});
       if (this.cancelled) return;
-      this.emit("error", error instanceof Error ? error.message : String(error));
+      const errMsg = error instanceof Error ? error.message : String(error);
+      log(`[TTS] Error: ${errMsg}`);
+      this.emit("error", errMsg);
       this.emit("end");
     }
   }

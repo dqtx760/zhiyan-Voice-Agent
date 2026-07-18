@@ -5,7 +5,6 @@ import {
   Globe,
   Volume2,
   Zap,
-  Keyboard,
   Settings,
   RefreshCw,
   Download,
@@ -15,6 +14,8 @@ import {
   Power,
   History,
   ExternalLink,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { IdleOrb } from "./components/IdleOrb";
@@ -31,6 +32,7 @@ interface SettingsState {
   EDGE_TTS_VOICE: string;
   EDGE_TTS_RATE: number;
   WAKE_WORD_ENABLED: boolean;
+  WAKE_WORD: string;
   WHISPER_MODEL: string;
   GLOBAL_SHORTCUT_DISPLAY: string;
   AUTO_LAUNCH: boolean;
@@ -54,8 +56,9 @@ const DEFAULT_SETTINGS: SettingsState = {
   EDGE_TTS_VOICE: "zh-CN-XiaoxiaoNeural",
   EDGE_TTS_RATE: 20,
   WAKE_WORD_ENABLED: true,
+  WAKE_WORD: "嘿 大强",
   WHISPER_MODEL: "ggml-base.bin",
-  GLOBAL_SHORTCUT_DISPLAY: "RightOption",
+  GLOBAL_SHORTCUT_DISPLAY: navigator.platform.includes("Win") ? "RightAlt" : "RightOption",
   AUTO_LAUNCH: false,
 };
 
@@ -72,6 +75,7 @@ export default function App() {
   const [configLoaded, setConfigLoaded] = useState(false);
 
   const [activeSection, setActiveSection] = useState<string>("llm");
+  const [platform, setPlatform] = useState<string>("darwin");
   const [whisperCliInstalled, setWhisperCliInstalled] = useState<boolean>(false);
   const [whisperModelStatus, setWhisperModelStatus] = useState<
     "not_downloaded" | "downloading" | "downloaded"
@@ -91,6 +95,9 @@ export default function App() {
   const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "available" | "downloading" | "ready" | "upToDate" | "error">("idle");
   const [updateMessage, setUpdateMessage] = useState<string>("");
   const [updateDownloadPercent, setUpdateDownloadPercent] = useState<number>(0);
+  const [showLlmApiKey, setShowLlmApiKey] = useState(false);
+  const [showAsrToken, setShowAsrToken] = useState(false);
+  const [showSearchApiKey, setShowSearchApiKey] = useState(false);
 
   const isLLMActive = settings.DEEPSEEK_API_KEY.trim().length > 5;
   const isASRActive =
@@ -98,6 +105,8 @@ export default function App() {
     settings.VOLCENGINE_ACCESS_TOKEN.trim().length > 0;
   const isWhisperActive = whisperCliInstalled && whisperModelStatus === "downloaded";
   const isFirecrawlActive = settings.FIRECRAWL_API_KEY.trim().length > 0;
+  const readyServiceCount = [isLLMActive, isASRActive, isWhisperActive, isFirecrawlActive]
+    .filter(Boolean).length;
 
   const statusTimerRef = useRef<number | null>(null);
   const showTemporaryStatus = (text: string, type: "success" | "error" | "info") => {
@@ -116,6 +125,7 @@ export default function App() {
           showTemporaryStatus("Preload 未加载，请联系开发者", "error");
           return;
         }
+        setPlatform(window.diriAPI.getPlatform());
         const cfg = await window.diriAPI.getConfig();
         const merged: SettingsState = { ...DEFAULT_SETTINGS };
         if (cfg.DEEPSEEK_API_KEY !== undefined) merged.DEEPSEEK_API_KEY = cfg.DEEPSEEK_API_KEY;
@@ -129,8 +139,9 @@ export default function App() {
         if (cfg.EDGE_TTS_VOICE !== undefined) merged.EDGE_TTS_VOICE = cfg.EDGE_TTS_VOICE;
         if (cfg.EDGE_TTS_RATE !== undefined) merged.EDGE_TTS_RATE = rateFromStr(cfg.EDGE_TTS_RATE);
         if (cfg.WAKE_WORD_ENABLED !== undefined) merged.WAKE_WORD_ENABLED = cfg.WAKE_WORD_ENABLED === "true";
+        if (cfg.WAKE_WORD !== undefined) merged.WAKE_WORD = cfg.WAKE_WORD;
         if (cfg.WHISPER_MODEL !== undefined) merged.WHISPER_MODEL = cfg.WHISPER_MODEL;
-        if (cfg.GLOBAL_SHORTCUT !== undefined) merged.GLOBAL_SHORTCUT_DISPLAY = cfg.GLOBAL_SHORTCUT || "RightOption";
+        if (cfg.GLOBAL_SHORTCUT !== undefined) merged.GLOBAL_SHORTCUT_DISPLAY = cfg.GLOBAL_SHORTCUT || (navigator.platform.includes("Win") ? "RightAlt" : "RightOption");
         if (cfg.AUTO_LAUNCH !== undefined) merged.AUTO_LAUNCH = cfg.AUTO_LAUNCH === "true";
         try {
           merged.AUTO_LAUNCH = await window.diriAPI.getAutoLaunch();
@@ -233,6 +244,7 @@ export default function App() {
       EDGE_TTS_VOICE: settings.EDGE_TTS_VOICE,
       EDGE_TTS_RATE: rateToStr(settings.EDGE_TTS_RATE),
       WAKE_WORD_ENABLED: String(settings.WAKE_WORD_ENABLED),
+      WAKE_WORD: settings.WAKE_WORD || "嘿 大强",
       WHISPER_MODEL: settings.WHISPER_MODEL,
       GLOBAL_SHORTCUT: settings.GLOBAL_SHORTCUT_DISPLAY,
       AUTO_LAUNCH: String(settings.AUTO_LAUNCH),
@@ -240,10 +252,10 @@ export default function App() {
     try {
       const ok = await window.diriAPI.updateConfig(payload);
       if (ok) {
-        showTemporaryStatus("✓ 保存成功，已同步到 daisy.env", "success");
+        showTemporaryStatus("✓ 保存成功，已同步到配置文件", "success");
         await refreshWhisperStatus();
       } else {
-        showTemporaryStatus("保存失败：主进程写入 daisy.env 出错", "error");
+        showTemporaryStatus("保存失败：主进程写入配置文件出错", "error");
       }
     } catch (err: any) {
       showTemporaryStatus("保存失败：" + (err?.message || err), "error");
@@ -351,26 +363,25 @@ export default function App() {
         <div className="orb orb-3"></div>
       </div>
 
-      <div className="w-full h-screen relative z-10 grid grid-cols-[240px_1fr] gap-6 px-6 pb-6 pt-14">
+      <div className="w-full h-screen relative z-10 grid grid-cols-[240px_1fr] gap-6 px-6 py-6">
         {/* Sidebar */}
         <aside className="liquid-glass flex flex-col h-full rounded-[28px] overflow-hidden p-5">
           <div className="flex items-center gap-[18px] pb-5 mb-5 border-b border-white/50 relative">
             <IdleOrb />
             <div>
-              <h1 className="font-display font-bold text-[21px] tracking-wide text-slate-800">Daisy</h1>
-              <p className="text-[11px] font-medium text-slate-400 mt-0.5">智能助理</p>
+              <h1 className="font-display font-bold text-[21px] tracking-wide text-slate-800">知言</h1>
+              <p className="text-[11px] font-medium text-slate-400 mt-0.5">桌面智能助理</p>
             </div>
           </div>
 
           <nav className="flex-1 flex flex-col gap-3.5 overflow-y-auto pr-1 pb-5 glass-scroll">
             {[
-              { id: "llm", label: "大语言模型", icon: Sparkles },
+              { id: "llm", label: "模型配置", icon: Sparkles },
               { id: "asr", label: "语音识别", icon: Mic },
               { id: "search", label: "联网搜索", icon: Globe },
               { id: "tts", label: "语音播报", icon: Volume2 },
               { id: "wake", label: "语音唤醒", icon: Zap },
-              { id: "shortcut", label: "快捷键", icon: Keyboard },
-              { id: "system", label: "系统配置", icon: Settings },
+              { id: "system", label: "个性化", icon: Settings },
             ].map((tab) => {
               const IconComp = tab.icon;
               const isActive = activeSection === tab.id;
@@ -384,23 +395,24 @@ export default function App() {
             })}
           </nav>
 
-          <div className="pt-4 mt-4 border-t border-white/50 flex flex-col gap-2.5">
+          <div className="service-status-panel pt-4 mt-4 border-t border-white/50">
+            <div className="service-status-heading">
+              <span>服务状态</span>
+              <span>{readyServiceCount}/4 已就绪</span>
+            </div>
+            <div className="service-status-grid">
             {[
               { label: "大模型连接", active: isLLMActive },
               { label: "云端 ASR", active: isASRActive },
               { label: "本地 Whisper", active: isWhisperActive },
               { label: "网页 Firecrawl", active: isFirecrawlActive },
             ].map((st, i) => (
-              <div key={i} className="flex items-center justify-between text-[11px] px-1">
+              <div key={i} className="service-status-item">
                 <span className="text-slate-400 font-medium">{st.label}</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-500 font-mono text-[10px]">
-                    {st.active ? "在线" : "未就绪"}
-                  </span>
-                  <div className={`glass-indicator-dot ${st.active ? "ok" : "warn"}`}></div>
-                </div>
+                <div className={`glass-indicator-dot ${st.active ? "ok" : "warn"}`}></div>
               </div>
             ))}
+            </div>
           </div>
         </aside>
 
@@ -420,7 +432,7 @@ export default function App() {
                 {activeSection === "llm" && (
                   <div>
                     <div className="mb-5 px-1">
-                      <h2 className="font-display font-semibold text-2xl tracking-tight text-slate-800">大语言模型</h2>
+                      <h2 className="font-display font-semibold text-2xl tracking-tight text-slate-800">模型配置</h2>
                       <p className="text-[12px] text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap">
                         <span>配置对话大模型（DeepSeek 兼容 OpenAI 格式）</span>
                         <span className="text-slate-300 select-none">•</span>
@@ -438,9 +450,17 @@ export default function App() {
                     <div className="liquid-glass p-6 rounded-[24px] flex flex-col gap-5">
                       <div className="flex flex-col gap-2">
                         <label className="text-[12px] font-semibold text-slate-500 ml-1">API Key</label>
-                        <input type="password" value={settings.DEEPSEEK_API_KEY}
-                          onChange={(e) => handleInputChange("DEEPSEEK_API_KEY", e.target.value)}
-                          placeholder="sk-..." className="glass-input" autoComplete="off" />
+                        <div className="secret-input">
+                          <input type={showLlmApiKey ? "text" : "password"} value={settings.DEEPSEEK_API_KEY}
+                            onChange={(e) => handleInputChange("DEEPSEEK_API_KEY", e.target.value)}
+                            placeholder="sk-..." className="glass-input" autoComplete="off" />
+                          <button type="button" className="secret-visibility-toggle"
+                            onClick={() => setShowLlmApiKey((visible) => !visible)}
+                            aria-label={showLlmApiKey ? "隐藏 API Key" : "显示 API Key"}
+                            title={showLlmApiKey ? "隐藏" : "显示"}>
+                            {showLlmApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
                       <div className="flex flex-col gap-2">
                         <label className="text-[12px] font-semibold text-slate-500 ml-1">Base URL</label>
@@ -487,9 +507,17 @@ export default function App() {
                         </div>
                         <div className="flex flex-col gap-2">
                           <label className="text-[12px] font-semibold text-slate-500 ml-1">Access Token</label>
-                          <input type="password" value={settings.VOLCENGINE_ACCESS_TOKEN}
-                            onChange={(e) => handleInputChange("VOLCENGINE_ACCESS_TOKEN", e.target.value)}
-                            placeholder="VOLCENGINE_ACCESS_TOKEN" className="glass-input" autoComplete="off" />
+                          <div className="secret-input">
+                            <input type={showAsrToken ? "text" : "password"} value={settings.VOLCENGINE_ACCESS_TOKEN}
+                              onChange={(e) => handleInputChange("VOLCENGINE_ACCESS_TOKEN", e.target.value)}
+                              placeholder="VOLCENGINE_ACCESS_TOKEN" className="glass-input" autoComplete="off" />
+                            <button type="button" className="secret-visibility-toggle"
+                              onClick={() => setShowAsrToken((visible) => !visible)}
+                              aria-label={showAsrToken ? "隐藏 Access Token" : "显示 Access Token"}
+                              title={showAsrToken ? "隐藏" : "显示"}>
+                              {showAsrToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
                         </div>
                         <div className="flex flex-col gap-2">
                           <label className="text-[12px] font-semibold text-slate-500 ml-1">Resource ID</label>
@@ -535,9 +563,17 @@ export default function App() {
                     <div className="liquid-glass p-6 rounded-[24px] flex flex-col gap-5">
                       <div className="flex flex-col gap-2">
                         <label className="text-[12px] font-semibold text-slate-500 ml-1">API Key</label>
-                        <input type="password" value={settings.FIRECRAWL_API_KEY}
-                          onChange={(e) => handleInputChange("FIRECRAWL_API_KEY", e.target.value)}
-                          placeholder="fc-..." className="glass-input" autoComplete="off" />
+                        <div className="secret-input">
+                          <input type={showSearchApiKey ? "text" : "password"} value={settings.FIRECRAWL_API_KEY}
+                            onChange={(e) => handleInputChange("FIRECRAWL_API_KEY", e.target.value)}
+                            placeholder="fc-..." className="glass-input" autoComplete="off" />
+                          <button type="button" className="secret-visibility-toggle"
+                            onClick={() => setShowSearchApiKey((visible) => !visible)}
+                            aria-label={showSearchApiKey ? "隐藏 API Key" : "显示 API Key"}
+                            title={showSearchApiKey ? "隐藏" : "显示"}>
+                            {showSearchApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -595,17 +631,17 @@ export default function App() {
 
                 {/* Wake */}
                 {activeSection === "wake" && (
-                  <div className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-4">
                     <div>
-                      <div className="mb-5 px-1">
+                      <div className="mb-4 px-1">
                         <h2 className="font-display font-semibold text-2xl tracking-tight text-slate-800">语音唤醒</h2>
                         <p className="text-[12px] text-slate-400 mt-1">基于本地 Whisper.cpp 的智能唤醒词监听</p>
                       </div>
-                      <div className="liquid-glass p-5 rounded-[22px] flex items-center justify-between">
+                      <div className="liquid-glass p-4 rounded-[22px] flex items-center justify-between">
                         <div className="flex flex-col gap-1 pr-4">
                           <h4 className="text-sm font-semibold text-slate-800">启用语音唤醒</h4>
                           <p className="text-[11px] text-slate-400">
-                            对着麦克风说出 <strong className="font-semibold text-[14px] text-slate-800 bg-slate-100/80 px-1.5 py-0.5 rounded-[4px] mx-1">"Hey, Daisy"</strong> 即可唤醒助理
+                            对着麦克风说出唤醒词即可激活助理
                           </p>
                         </div>
                         <label className="glass-switch-container">
@@ -614,8 +650,19 @@ export default function App() {
                           <div className="glass-switch-track"><div className="glass-switch-thumb"></div></div>
                         </label>
                       </div>
+                      {settings.WAKE_WORD_ENABLED && (
+                        <div className="liquid-glass p-4 rounded-[22px] mt-4">
+                          <div className="flex flex-col gap-2">
+                            <label className="text-[12px] font-semibold text-slate-500 ml-1">唤醒词</label>
+                            <input type="text" value={settings.WAKE_WORD || "嘿 大强"}
+                              onChange={(e) => handleInputChange("WAKE_WORD", e.target.value)}
+                              placeholder="例如：嘿 大强" className="glass-input" />
+                            <p className="text-[11px] text-slate-400 ml-1">说出此唤醒词即可激活助理，建议使用 3-5 个字的中文词</p>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="liquid-glass p-6 rounded-[24px] flex flex-col gap-4.5">
+                    <div className="liquid-glass p-5 rounded-[22px] flex flex-col gap-4">
                       <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-1">
                         <span className="text-[13px] font-semibold text-slate-700">whisper-cli</span>
                         {whisperCliInstalled ? (
@@ -628,6 +675,14 @@ export default function App() {
                           </span>
                         )}
                       </div>
+                      {!whisperCliInstalled && platform === "win32" && (
+                        <p className="text-[11px] text-slate-400 px-1">
+                          💡 下载 whisper-cli.exe 并放入项目的 assets/bin 目录即可启用。
+                          <a href="https://github.com/ggerganov/whisper.cpp/releases/download/v1.9.1/whisper-bin-x64.zip"
+                            target="_blank" rel="noopener noreferrer"
+                            className="text-sky-500 hover:text-sky-600 ml-1">下载 whisper-bin-x64.zip</a>
+                        </p>
+                      )}
                       <div className="flex items-center justify-between">
                         <span className="text-[13px] font-semibold text-slate-700">依赖模型</span>
                         <div className="select-container w-44">
@@ -678,7 +733,7 @@ export default function App() {
                 )}
 
                 {/* Shortcut */}
-                {activeSection === "shortcut" && (
+                {activeSection === "system" && (
                   <div>
                     <div className="mb-5 px-1">
                       <h2 className="font-display font-semibold text-2xl tracking-tight text-slate-800">快捷键</h2>
@@ -688,12 +743,12 @@ export default function App() {
                       <div className="flex flex-col gap-2">
                         <label className="text-[12px] font-semibold text-slate-500 ml-1">唤醒触发键</label>
                         <div className="flex gap-4 items-center">
-                          <div className={`flex-1 font-mono font-semibold px-4 py-3.5 rounded-2xl border text-center transition-all ${
+                          <div className={`flex-1 font-sans font-semibold tracking-wide px-4 py-3.5 rounded-2xl border text-center transition-all ${
                             isCapturingShortcut ? "bg-sky-50 text-sky-500 border-sky-300 animate-pulse" : "glass-input"}`}>
-                            {isCapturingShortcut ? "请在键盘上按下目标键..." : settings.GLOBAL_SHORTCUT_DISPLAY}
+                            {isCapturingShortcut ? "请在键盘上按下目标键..." : settings.GLOBAL_SHORTCUT_DISPLAY.replace(/^f(\d{1,2})$/i, "F$1")}
                           </div>
                           <button onClick={() => setIsCapturingShortcut(true)} disabled={isCapturingShortcut}
-                            className="btn-glass-blue px-6 py-3.5 rounded-2xl cursor-pointer font-medium text-[13px]">
+                            className="btn-glass-clear px-6 py-3.5 rounded-2xl cursor-pointer font-medium text-[13px]">
                             <span>{isCapturingShortcut ? "监听中..." : "设置快捷键"}</span>
                           </button>
                         </div>
@@ -705,14 +760,10 @@ export default function App() {
                 {/* System */}
                 {activeSection === "system" && (
                   <div>
-                    <div className="mb-5 px-1">
-                      <h2 className="font-display font-semibold text-2xl tracking-tight text-slate-800">系统</h2>
-                      <p className="text-[12px] text-slate-400 mt-1">开机自启、版本与更新检查</p>
-                    </div>
                     <div className="liquid-glass p-5 rounded-[22px] flex items-center justify-between">
                       <div className="flex flex-col gap-1 pr-4">
                         <h4 className="text-sm font-semibold text-slate-800">开机自启</h4>
-                        <p className="text-[11px] text-slate-400">在您的计算机启动或登录系统时，自动激活并后台运行 Daisy</p>
+                        <p className="text-[11px] text-slate-400">在您的计算机启动或登录系统时，自动激活并后台运行知言</p>
                       </div>
                       <label className="glass-switch-container">
                         <input type="checkbox" checked={settings.AUTO_LAUNCH}
@@ -752,7 +803,7 @@ export default function App() {
                       </div>
                       {(updateStatus === "ready") ? (
                         <button onClick={handleInstallUpdate}
-                          className="btn-glass-blue px-6 py-3 rounded-full cursor-pointer text-[13px] font-medium">
+                          className="btn-glass-clear px-6 py-3 rounded-full cursor-pointer text-[13px] font-medium">
                           <span>重启并安装</span>
                         </button>
                       ) : (
@@ -761,7 +812,7 @@ export default function App() {
                           className={`px-6 py-3 rounded-full text-[13px] font-medium ${
                             updateStatus === "checking" || updateStatus === "downloading"
                               ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
-                              : "btn-glass-red text-white cursor-pointer"
+                              : "btn-glass-clear cursor-pointer"
                           }`}>
                           <span>
                             {updateStatus === "checking" ? "检查中…" :
@@ -772,6 +823,22 @@ export default function App() {
                           </span>
                         </button>
                       )}
+                    </div>
+                    <div className="liquid-glass p-5 rounded-[22px] flex items-center justify-between gap-5 mt-5">
+                      <div className="flex flex-col gap-1">
+                        <h4 className="text-sm font-semibold text-slate-800">关于作者</h4>
+                        <p className="text-[11px] text-slate-400">获取知言的使用内容与远程技术支持</p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <a href="https://ai.dqtx.cc" target="_blank" rel="noopener noreferrer"
+                          className="btn-glass-clear px-4 py-2.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5">
+                          <span>访问博客</span><ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                        <a href="https://742112.xyz" target="_blank" rel="noopener noreferrer"
+                          className="btn-glass-clear px-4 py-2.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5">
+                          <span>远程技术支持</span><ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -796,18 +863,18 @@ export default function App() {
               </AnimatePresence>
               {!statusMessage.text && (
                 <span className="text-[11px] text-slate-400 font-medium">
-                  {configLoaded ? "配置项与 Daisy 后台服务保持动态同步中" : "正在加载 daisy.env 配置…"}
+                  {configLoaded ? "配置项与知言后台服务保持动态同步中" : "正在加载配置…"}
                 </span>
               )}
             </div>
             <div className="flex items-center gap-3 shrink-0">
               <button onClick={handleOpenHistory}
-                className="px-5 py-3 rounded-full btn-glass-green cursor-pointer text-[13px] flex items-center gap-1.5">
-                <History className="w-4 h-4 text-emerald-600 animate-pulse" />
+                className="px-5 py-3 rounded-full btn-glass-clear cursor-pointer text-[13px] flex items-center gap-1.5">
+                <History className="w-4 h-4 text-slate-400" />
                 <span>对话历史</span>
               </button>
               <button onClick={handleSaveSettings} disabled={!configLoaded}
-                className="px-6 py-3 rounded-full btn-glass-blue cursor-pointer text-[13px]">
+                className="px-6 py-3 rounded-full btn-glass-clear cursor-pointer text-[13px]">
                 <span>保存设置</span>
               </button>
             </div>
@@ -837,7 +904,7 @@ export default function App() {
                     <History className="w-4 h-4 text-white" />
                   </div>
                   <div>
-                    <h3 className="font-semibold text-sm text-slate-800">Daisy · 对话历史</h3>
+                    <h3 className="font-semibold text-sm text-slate-800">知言 · 对话历史</h3>
                     <p className="text-[10px] text-slate-400 font-medium">最近 10 次交互记录</p>
                   </div>
                 </div>
@@ -859,7 +926,7 @@ export default function App() {
                   <div className="flex flex-col items-center justify-center h-full text-center text-slate-400 py-12">
                     <History className="w-8 h-8 mb-3 opacity-30" />
                     <p className="text-[13px] font-medium">暂无对话历史</p>
-                    <p className="text-[11px] mt-1">通过快捷键或唤醒词与 Daisy 对话后，记录会显示在这里</p>
+                    <p className="text-[11px] mt-1">通过快捷键或唤醒词与知言对话后，记录会显示在这里</p>
                   </div>
                 ) : (
                   chatHistory.map((chat, idx) => (
@@ -888,7 +955,7 @@ export default function App() {
               <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-100 mx-auto flex items-center justify-center mb-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
                 <Power className="w-6 h-6 text-rose-500" />
               </div>
-              <h3 className="font-semibold text-slate-800 text-base mb-2">退出 Daisy 助手</h3>
+              <h3 className="font-semibold text-slate-800 text-base mb-2">退出知言助手</h3>
               <p className="text-[12px] text-slate-400 mb-5 leading-relaxed">退出后，语音监听及快捷键唤醒服务将会完全中断。确定要退出吗？</p>
               <div className="flex gap-3">
                 <button onClick={() => setIsQuitConfirmOpen(false)}

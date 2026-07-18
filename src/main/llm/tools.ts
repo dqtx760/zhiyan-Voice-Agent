@@ -61,7 +61,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "open_application",
-      description: "打开指定的 macOS 应用程序",
+      description: "打开指定的应用程序",
       parameters: {
         type: "object",
         properties: {
@@ -78,7 +78,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "quit_application",
-      description: "关闭指定的 macOS 应用程序",
+      description: "关闭指定的应用程序",
       parameters: {
         type: "object",
         properties: {
@@ -95,7 +95,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "quit_all_applications",
-      description: "关闭/退出所有正在运行的桌面应用程序。默认会自动排除 Finder、Terminal、iTerm、iTerm2 和 Daisy（本程序），绝对不会意外关闭终端或桌面系统。",
+      description: "关闭/退出所有正在运行的桌面应用程序。默认会自动排除系统关键程序和 Daisy（本程序）。",
       parameters: {
         type: "object",
         properties: {
@@ -155,7 +155,7 @@ export const availableTools: ToolDefinition[] = [
         properties: {
           keys: {
             type: "string",
-            description: '快捷键，例如 "command+c", "command+v", "command+tab", "return", "escape"',
+            description: '快捷键，例如 "ctrl+c", "ctrl+v", "alt+tab", "return", "escape"（macOS 用 command 代替 ctrl）',
           },
         },
         required: ["keys"],
@@ -178,7 +178,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "read_selected_text",
-      description: "读取当前选中的文字（通过 Command+C 复制后读取剪贴板）",
+      description: "读取当前选中的文字（通过复制后读取剪贴板）",
       parameters: {
         type: "object",
         properties: {},
@@ -333,7 +333,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "create_note",
-      description: "在 macOS 备忘录(Notes)应用中创建一条新备忘录",
+      description: "创建一条新备忘录（macOS 备忘录 / Windows 暂不支持）",
       parameters: {
         type: "object",
         properties: {
@@ -354,7 +354,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "create_reminder",
-      description: "在 macOS 提醒事项(Reminders)应用中创建一条新提醒，可设置提醒时间",
+      description: "创建一条新提醒，可设置提醒时间（macOS 提醒事项 / Windows 暂不支持）",
       parameters: {
         type: "object",
         properties: {
@@ -379,7 +379,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "create_calendar_event",
-      description: "在 macOS 日历(Calendar)应用中创建一个新事件",
+      description: "创建一个日历事件（macOS 日历 / Windows 暂不支持）",
       parameters: {
         type: "object",
         properties: {
@@ -412,7 +412,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "get_calendar_events",
-      description: "获取 macOS 日历中接下来指定天数内的事件",
+      description: "获取日历中接下来指定天数内的事件",
       parameters: {
         type: "object",
         properties: {
@@ -429,7 +429,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "search_notes",
-      description: "在 macOS 备忘录中搜索包含指定关键词的笔记",
+      description: "搜索备忘录中包含指定关键词的笔记",
       parameters: {
         type: "object",
         properties: {
@@ -484,7 +484,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "search_maps",
-      description: "在 macOS 地图(Maps)应用中搜索地点",
+      description: "在地图中搜索地点（macOS 地图 / Windows 使用 Bing 地图）",
       parameters: {
         type: "object",
         properties: {
@@ -561,7 +561,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "get_clipboard_text",
-      description: "获取用户当前 macOS 系统剪切板（Clipboard）中的纯文本内容",
+      description: "获取用户当前系统剪切板（Clipboard）中的纯文本内容",
       parameters: {
         type: "object",
         properties: {},
@@ -573,7 +573,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "write_clipboard_text",
-      description: "将指定文本写入用户当前 macOS 系统剪切板（Clipboard）中，直接覆盖旧内容",
+      description: "将指定文本写入用户当前系统剪切板（Clipboard）中，直接覆盖旧内容",
       parameters: {
         type: "object",
         properties: {
@@ -590,7 +590,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "send_email",
-      description: "调用本地 macOS Mail 应用程序快速发送一封邮件（静默发送，无需用户干预确认）",
+      description: "调用本地邮件客户端发送一封邮件（macOS 使用 Mail 应用 / Windows 打开默认邮件客户端）",
       parameters: {
         type: "object",
         properties: {
@@ -615,7 +615,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "read_unread_emails",
-      description: "调用本地 macOS Mail 应用读取收件箱中的未读邮件列表（最新邮件排在最前面）",
+      description: "读取收件箱中的未读邮件列表（最新邮件排在最前面，Windows 暂不支持）",
       parameters: {
         type: "object",
         properties: {
@@ -632,7 +632,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "get_recent_emails",
-      description: "调用本地 macOS Mail 应用读取收件箱中的最新邮件列表（包括已读和未读，最合适用户需要看最近邮件、今天/昨天有哪些邮件等场景，最新邮件排在最前面）",
+      description: "读取收件箱中的最新邮件列表（包括已读和未读，最新邮件排在最前面，Windows 暂不支持）",
       parameters: {
         type: "object",
         properties: {
@@ -649,7 +649,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "search_emails",
-      description: "在本地 macOS Mail 中搜索收件箱中包含特定关键字的邮件（包括发件人、发件地址、主题或正文关键字，最新匹配邮件排在最前面）",
+      description: "搜索收件箱中包含特定关键字的邮件（最新匹配邮件排在最前面，Windows 暂不支持）",
       parameters: {
         type: "object",
         properties: {
@@ -670,7 +670,7 @@ export const availableTools: ToolDefinition[] = [
     type: "function",
     function: {
       name: "switch_audio_output",
-      description: "切换 macOS 音频输出设备（如耳机、外放、扬声器等）。会直接调用系统命令 SwitchAudioSource 进行切换，无需额外确认。",
+      description: "切换音频输出设备（如耳机、外放、扬声器等）。直接切换，无需额外确认。",
       parameters: {
         type: "object",
         properties: {

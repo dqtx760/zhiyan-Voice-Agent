@@ -81,11 +81,11 @@ export const config = {
     shortcutUseWhisper: process.env.SHORTCUT_USE_WHISPER === "true",
   },
   shortcut: {
-    globalShortcut: process.env.GLOBAL_SHORTCUT || "RightOption",
+    globalShortcut: process.env.GLOBAL_SHORTCUT || (process.platform === "win32" ? "RightAlt" : "RightOption"),
   },
   wakeWord: {
     enabled: process.env.WAKE_WORD_ENABLED !== "false",
-    keyword: process.env.WAKE_WORD || "嘿 Daisy",
+    keyword: process.env.WAKE_WORD || "嘿 大强",
   },
   firecrawl: {
     apiKey: process.env.FIRECRAWL_API_KEY || "",
@@ -97,17 +97,17 @@ export const WHISPER_MODELS: Record<string, { label: string; size: string; url: 
   "ggml-tiny.bin": {
     label: "Tiny (39MB, 最快)",
     size: "39MB",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
+    url: "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
   },
   "ggml-base.bin": {
     label: "Base (142MB, 推荐)",
     size: "142MB",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
+    url: "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
   },
   "ggml-small.bin": {
     label: "Small (466MB, 最准)",
     size: "466MB",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+    url: "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
   },
 };
 
@@ -132,8 +132,20 @@ export function getBundledBin(name: string): string {
   const candidates = [
     ...(appPath.includes(".asar") ? [bundled.replace(".asar", ".asar.unpacked")] : []),
     bundled,
-    "/opt/homebrew/bin/" + name,
   ];
+
+  if (process.platform === "darwin") {
+    candidates.push("/opt/homebrew/bin/" + name);
+  } else if (process.platform === "win32") {
+    // On Windows, add .exe extension and common install paths
+    const nameExe = name.endsWith(".exe") ? name : name + ".exe";
+    candidates.push(
+      path.join(os.homedir(), "AppData", "Local", "Programs", nameExe),
+      path.join("C:\\Program Files", name, nameExe),
+      path.join("C:\\Program Files (x86)", name, nameExe),
+    );
+  }
+
   for (const p of candidates) {
     if (fs.existsSync(p)) return p;
   }

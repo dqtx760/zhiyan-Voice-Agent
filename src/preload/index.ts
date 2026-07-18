@@ -75,6 +75,7 @@ export interface DiriAPI {
   // they do not enable any paid-only feature.
   onSetDocked: (callback: (docked: boolean) => void) => () => void;
   setIgnoreMouse: (ignore: boolean) => void;
+  getPlatform: () => string;
 }
 
 function createListener<T>(channel: string) {
@@ -143,6 +144,7 @@ const api: DiriAPI = {
   onWakeWordEnabled: createListener<boolean>(IPC_CHANNELS.AUDIO_WAKE_WORD_ENABLED),
   onSetDocked: createListener<boolean>("set-docked"),
   setIgnoreMouse: (ignore: boolean) => ipcRenderer.send("window:set-ignore-mouse", ignore),
+  getPlatform: () => process.platform,
 };
 
 contextBridge.exposeInMainWorld("diriAPI", api);

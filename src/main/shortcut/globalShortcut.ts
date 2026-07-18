@@ -35,11 +35,12 @@ export class GlobalShortcut extends EventEmitter {
   }
 
   private keyNameToDisplayName(key: string): string {
+    const isWindows = process.platform === "win32";
     const displayNames: Record<string, string> = {
-      leftalt: "LeftOption",
-      rightalt: "RightOption",
-      leftmeta: "LeftCommand",
-      rightmeta: "RightCommand",
+      leftalt: isWindows ? "LeftAlt" : "LeftOption",
+      rightalt: isWindows ? "RightAlt" : "RightOption",
+      leftmeta: isWindows ? "LeftWin" : "LeftCommand",
+      rightmeta: isWindows ? "RightWin" : "RightCommand",
       leftcontrol: "LeftControl",
       rightcontrol: "RightControl",
       leftshift: "LeftShift",
@@ -53,6 +54,11 @@ export class GlobalShortcut extends EventEmitter {
       mouseleft: "Mouse Left",
       mouseright: "Mouse Right",
       mousemiddle: "Mouse Middle",
+      // Windows-specific display names
+      leftwin: "LeftWin",
+      rightwin: "RightWin",
+      leftmenu: "LeftAlt",
+      rightmenu: "RightAlt",
     };
     return displayNames[key] || key;
   }
@@ -95,16 +101,25 @@ export class GlobalShortcut extends EventEmitter {
       tab: "tab",
       backspace: "backspace",
       delete: "delete",
+      // Windows-specific aliases
+      leftwin: "leftmeta",
+      rightwin: "rightmeta",
+      win: "meta",
+      windows: "meta",
+      leftmenu: "leftalt",
+      rightmenu: "rightalt",
+      menu: "alt",
     };
     return aliases[lower] || lower;
   }
 
   private normalizeEmittedKey(name: string): string {
     const standard = (name || "").toLowerCase().replace(/\s+/g, "");
-    if (standard === "leftalt") return "leftalt";
-    if (standard === "rightalt") return "rightalt";
-    if (standard === "leftcommand" || standard === "leftmeta") return "leftmeta";
-    if (standard === "rightcommand" || standard === "rightmeta") return "rightmeta";
+    // Windows key name mappings (node-global-key-listener uses different names on Windows)
+    if (standard === "leftalt" || standard === "leftmenu") return "leftalt";
+    if (standard === "rightalt" || standard === "rightmenu") return "rightalt";
+    if (standard === "leftcommand" || standard === "leftmeta" || standard === "leftwin" || standard === "leftwindows") return "leftmeta";
+    if (standard === "rightcommand" || standard === "rightmeta" || standard === "rightwin" || standard === "rightwindows") return "rightmeta";
     if (standard === "leftcontrol") return "leftcontrol";
     if (standard === "rightcontrol") return "rightcontrol";
     if (standard === "leftshift") return "leftshift";
@@ -172,6 +187,21 @@ export class GlobalShortcut extends EventEmitter {
       }
 
       if (event.state === "DOWN") {
+        if (key === "escape") {
+          if (this.pressedTimer) {
+            clearTimeout(this.pressedTimer);
+            this.pressedTimer = null;
+          }
+          if (this.releaseDebounceTimer) {
+            clearTimeout(this.releaseDebounceTimer);
+            this.releaseDebounceTimer = null;
+          }
+          this.pressedKeys.clear();
+          this.isRecording = false;
+          this.emit("cancel");
+          return;
+        }
+
         if (this.releaseDebounceTimer) {
           clearTimeout(this.releaseDebounceTimer);
           this.releaseDebounceTimer = null;

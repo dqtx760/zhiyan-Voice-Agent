@@ -1,143 +1,156 @@
 <p align="center">
-  <img src="assets/readme/daisy-hero.png" alt="Daisy — 极速语音交互智能体" width="720" />
+  <img src="assets/readme/daisy-hero.png" alt="知言 Windows 桌面语音助手" width="720" />
 </p>
 
-<h1 align="center">Daisy</h1>
+<h1 align="center">知言</h1>
 
 <p align="center">
-  <strong>为 macOS 而生的语音优先 AI 助手</strong>
+  <strong>Windows 桌面 AI 语音助手</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/forestai123456/Daisy-Voice-Agent/releases">下载</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#能为你做什么">能力一览</a> ·
-  <a href="#隐私与安全">隐私与安全</a>
+  <a href="#交互方式">交互方式</a> ·
+  <a href="#配置说明">配置说明</a> ·
+  <a href="#发布到-github-前">发布到 GitHub 前</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827?logo=apple&logoColor=white" alt="macOS Apple Silicon" />
-  <img src="https://img.shields.io/badge/voice-first-1683ff" alt="Voice first" />
+  <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?logo=windows&logoColor=white" alt="Windows 10/11 x64" />
+  <img src="https://img.shields.io/badge/voice--first-1683ff" alt="Voice first" />
   <img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT License" />
 </p>
 
-> 按住快捷键，说完松开。Daisy 把语音识别、AI 理解、系统操作和自然语音播报连成一次流畅的桌面交互。
+> 知言把语音唤醒、语音识别、AI 理解、Windows 系统操作和语音播报连接成一次连续的桌面交互。
 
-## Daisy 是什么？
+## 知言是什么？
 
-Daisy 是运行在 macOS 菜单栏之外的轻量语音助手：一个始终可调用的悬浮球，负责把一句自然语言变成实际操作或简洁回答。它不依赖固定命令词；你可以像和助手说话一样让它搜索资料、控制电脑、处理日程，或直接完成日常桌面任务。
+知言是面向 Windows 10/11 的语音优先桌面助手。你可以按住快捷键直接说话，也可以通过唤醒词开始对话；简单的应用启动、音量和媒体控制由本地命令路由器直接执行，复杂问题则交给你配置的大模型与工具完成。
 
-所有模型与语音服务均由你自行配置。你的 API Key、Token 与个人设置只保存在本机，不会随仓库或安装包分发。
+用户界面中的产品名称为“知言”。仓库内部仍保留部分 Daisy 的包名、配置文件名和兼容字段，避免升级时丢失既有设置。
 
-## 能为你做什么？
+## 能做什么？
 
-| 场景 | Daisy 能做的事 |
+| 场景 | 知言可以做的事 |
 | --- | --- |
-| **自然语音对话** | 按住右侧 `Option` 键说话，松开自动发送；AI 流式生成回答，并由中文 TTS 自然播报。 |
-| **应用与窗口控制** | 打开、关闭或隐藏应用；发送快捷键；输入文本；调节音量；控制媒体播放；锁屏或息屏。 |
-| **站内搜索直达** | 直接打开常用站点的结果页，例如“打开 B 站搜索世界杯”“在夸克搜索 AI 新闻”“打开小宇宙搜索科技播客”。 |
-| **效率工具** | 创建与搜索备忘录、提醒事项和日历事件；查询天气、地图、时间、赛事；读写剪贴板。 |
-| **文件与内容处理** | 在授权范围内读取、创建、整理文件；处理文档与 PDF；下载公开视频或音频；搜索高清壁纸。 |
-| **本地状态反馈** | 悬浮球清晰展示聆听、思考、播报和空闲状态，减少“它到底有没有听到”的不确定感。 |
+| **语音对话** | 回答问题、联网搜索、查询天气、时间和赛事，并用 Edge TTS 播报结果。 |
+| **应用控制** | 打开或关闭 Windows 应用、打开默认浏览器、输入文本、发送快捷键、调节音量与控制媒体。 |
+| **文件与效率** | 创建、读取、写入和整理文件；创建提醒、日程、计时器和闹钟。 |
+| **本地快捷命令** | “打开微信”“打开 Chrome”“调低音量”等高频命令无需等待大模型判断。 |
+| **语音唤醒** | 本地 Whisper 负责唤醒词监听；唤醒后使用云端 ASR 识别完整指令。 |
 
-### 你可以这样说
+## 交互方式
 
-```text
-打开 B 站搜索 Daisy 教程
-把音量调低一点
-明天上午十点提醒我给客户回电话
-北京明天的天气怎么样
-打开视频号
-把我刚复制的图片保存到桌面
-```
+### 快捷键：按住即说
 
-其中，常见网站的“打开 / 在 ×× 搜索 ××”由本地规则直接路由，不必等待模型判断。当前覆盖内容社区、视频、短剧、小说、播客、财经、医疗、论文、招聘、出行、汽车、购物与开发者社区等常用服务。
+默认快捷键为右侧 `Alt`（`RightAlt`），可在“个性化”中修改：
 
-## 交互体验
+1. 按下快捷键，开始录音；
+2. 持续按住，持续采集语音；
+3. 松开快捷键，停止录音并提交识别；
+4. 知言播报时，再次按住快捷键即可打断当前回答并直接说新问题；
+5. 按 `Esc` 结束本轮会话并隐藏悬浮球。
 
-### 一按即说
+### 语音唤醒：连续对话
 
-默认按住右侧 `Option` 键开始说话，松开后 Daisy 自动结束录音、提交识别结果并开始处理。也可在设置中开启“嘿 Daisy”唤醒词。
+说出设置中的唤醒词（默认“嘿 大强”）后，知言开始聆听。你可以提问或下达操作指令；完成回答或执行后，它会继续等待下一句。若一段时间没有开始说话，悬浮球自动隐藏，后台唤醒词监听仍保持运行。
 
-### 快速反馈，而不是黑箱等待
-
-悬浮球会即时反馈当前阶段：聆听、思考、执行操作、语音播报或空闲。需要安静看结果时，可点击悬浮球中断当前播报。
-
-### 让网页搜索回到正确的网站
-
-“打开抖音搜索世界杯”不会退化为普通浏览器搜索；Daisy 会直接进入目标服务的站内搜索。对没有独立 macOS 应用的网站，例如视频号、红果短剧或夸克，Daisy 会直接打开其网页入口。
+知言正在播报时，再说一次唤醒词即可打断当前回答，并立即开始聆听你的新问题。快捷键同样可以作为手动打断方式。
 
 ## 快速开始
 
-### 1. 安装
+### 环境要求
 
-在 [Releases](https://github.com/forestai123456/Daisy-Voice-Agent/releases) 下载最新的 `Daisy-*.dmg`，打开后将 **Daisy** 拖入“应用程序”文件夹。
+- Windows 10 或 Windows 11，x64；
+- Node.js 22 或更新版本；
+- npm；
+- 麦克风权限；
+- 已配置的大模型 API 与火山引擎 / 豆包 ASR 凭据。
 
-当前发布包使用 ad-hoc 签名，未进行 Apple 公证。首次运行若被 macOS 拦截：在“应用程序”中按住 `Control` 点击 Daisy，选择“打开”，再在确认框中点击“打开”；必要时可前往“系统设置 → 隐私与安全性”选择“仍要打开”。请只从本仓库的 Release 页面获取安装包。
+### 从源码运行
 
-### 2. 配置服务
-
-首次打开 Daisy，在设置界面填入你自己的服务凭据：
-
-1. **AI 对话模型**：DeepSeek 或兼容 OpenAI 接口的模型配置；
-2. **语音识别**：火山引擎 / 豆包 ASR 的 App ID 与 Access Token；
-3. **语音播报**：默认使用 Microsoft Edge TTS，可在设置中调整；
-4. **可选唤醒词**：使用“嘿 Daisy”时，按提示配置本地 `whisper.cpp` 模型文件。
-
-### 3. 授权 macOS 权限
-
-按系统提示授予 Daisy 必要权限：
-
-- 麦克风：采集语音；
-- 辅助功能与输入监控：控制应用、发送快捷键和输入文本；
-- 自动化相关权限：在你明确要求时操作备忘录、日历、提醒事项等系统应用。
-
-## 从源码运行
-
-环境要求：macOS、Apple Silicon、Node.js 22 或更新版本，以及 npm。
-
-```bash
+```powershell
 git clone https://github.com/forestai123456/Daisy-Voice-Agent.git
 cd Daisy-Voice-Agent
 npm install
-cp .env.example daisy.env
-# 编辑 daisy.env，填入你自己的密钥；请勿提交该文件
+copy .env.example daisy.env
+# 编辑 daisy.env，填入你自己的服务凭据
 npm run dev
 ```
 
-构建 DMG：
+也可以启动后在“模型配置”“语音识别”“语音唤醒”等设置页填写信息。应用会将可写配置保存到本机的应用用户数据目录；不要将该配置文件上传到 GitHub。
 
-```bash
-npm run dist:mac
+### 构建 Windows 安装包
+
+```powershell
+npm run build
+npm run dist:win
 ```
 
-产物会生成在 `releases/`。`daisy.env` 已被 Git 忽略，并明确排除在安装包之外。
+安装包会生成在 `releases/` 目录。Windows 版依赖 `assets/bin` 中的本地运行时文件；打包前请确认其中的 `whisper-cli.exe` 及其 DLL 依赖完整存在。
+
+## 配置说明
+
+复制 `.env.example` 为 `daisy.env` 后，至少填写以下项目：
+
+| 配置项 | 用途 |
+| --- | --- |
+| `DEEPSEEK_API_KEY` | 大模型 API Key；也支持兼容 OpenAI 格式的服务。 |
+| `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | 模型服务地址与模型名称。 |
+| `VOLCENGINE_APP_ID` / `VOLCENGINE_ACCESS_TOKEN` | 火山引擎 / 豆包流式 ASR 凭据。 |
+| `GLOBAL_SHORTCUT` | 全局按住说话快捷键，Windows 默认 `RightAlt`。 |
+| `WAKE_WORD_ENABLED` / `WAKE_WORD` | 是否启用语音唤醒及唤醒词。 |
+| `WHISPER_MODEL` | 本地唤醒词监听使用的 Whisper 模型。 |
+
+`daisy.env`、`.env`、日志和 Whisper 模型文件均已在 `.gitignore` 中排除。不要把真实 Key、Token、对话记录或个人截图写进源码、README、Issue 或提交记录。
 
 ## 项目结构
 
 ```text
 src/
-├── main/       # 语音会话、ASR、TTS、工具执行、快捷键与 macOS 控制
-├── preload/    # 主进程与渲染进程之间的受控通信层
-└── renderer/   # 悬浮球、音频采集与设置界面
-assets/         # 应用图标、本地工具与运行时资源
+├── main/                 # Electron 主进程、会话状态机、ASR、TTS、Windows 系统控制
+│   ├── command/          # 本地命令路由器
+│   ├── control/windows.ts# Windows 应用、文件与系统工具
+│   ├── wakeword/         # 本地 Whisper 唤醒词监听
+│   └── shortcut/         # 全局快捷键与 Esc 退出逻辑
+├── preload/              # 主进程与渲染进程之间的受控通信
+├── renderer/             # 音频采集与静态资源
+└── renderer-settings/    # 知言设置中心
+assets/
+├── bin/                  # Windows 本地运行时与 whisper-cli
+└── models/               # 本地 Whisper 模型（不提交）
 ```
 
-## 功能范围
+## 发布到 GitHub 前
 
-本仓库聚焦于基础的 macOS 语音助手体验：语音交互、系统控制、工具调用与本地站内搜索。屏幕视觉理解、持续长对话与独立文本展示面板不在此仓库的功能范围内。
+1. 检查工作区：`git status`；
+2. 确认 `daisy.env`、`.env`、日志、模型文件和个人截图没有被暂存；
+3. Windows 运行时文件位于 `assets/bin`。它们目前不被忽略；若希望其他开发者从源码直接运行或自行打包，请有意识地将必需的 EXE 与 DLL 一并提交；
+4. 暂存后执行 `git diff --cached`，再次确认没有 API Key、Token 或个人信息；
+5. 执行 `npm run build`，确认构建成功后再推送。
 
 ## 隐私与安全
 
-- 仓库与 Release 包不包含开发者的 API Key、Access Token 或个人配置；
-- 请勿提交或分享自己的 `daisy.env`、日志和截图，其中可能包含敏感信息；
-- Daisy 可以按你的要求控制系统、访问文件或运行命令。请仅在可信设备上使用，并谨慎确认涉及文件删除、外发信息或终端命令的请求；
-- 这是一个面向个人桌面的工具，请自行评估所配置模型与第三方服务的隐私政策。
-
-## 贡献
-
-欢迎提交 Issue 与 Pull Request。提交前请确认：不包含密钥、Token、个人日志、私有文件路径或截图中的隐私数据。
+- API Key、Access Token 与个人设置只应保留在本机；
+- 唤醒词检测使用本地 Whisper，完整语音识别与复杂任务会调用你配置的第三方服务；
+- 知言可执行 Windows 系统操作、访问文件或运行命令，请只在可信设备上使用，并谨慎确认涉及删除、外发或终端命令的请求；
+- 使用第三方模型、ASR 或搜索服务前，请自行评估相应的隐私政策。
 
 ## 许可证
 
-本项目采用 [MIT License](LICENSE) 发布。Electron、whisper.cpp、yt-dlp 及其他第三方组件仍适用其各自的许可证。
+本项目采用 [MIT License](LICENSE) 发布。Electron、whisper.cpp、Edge TTS 及其他第三方组件仍适用其各自的许可证。
+
+## 关于作者
+
+**大强同学** — 科技博主，也是一名 GitHub 开源作者。非科班出身，以实践驱动开发，践行 Build in Public 成长理念，深耕 Windows 效率生态，擅长将 AI Agent 从构想转化为可落地的实用方案。我坚信 AI 与智能体将重塑个人做事方式，愿以自身技术积累，助力个体把握智能时代机遇，高效提升自身创作、办公与成长效率。
+
+| 平台 | 链接 |
+| --- | --- |
+| 🌐 官网 | [dqtx.cc](https://www.dqtx.cc/) · [742112.xz](https://www.742112.xyz/) |
+| 𝕏 Twitter | [@Derek Zhao](https://x.com/dqtx760) |
+| 📺 B站 | [大强同学_](https://space.bilibili.com/491358682/upload/video) |
+| ▶️ YouTube | [@Derek Zhao](https://www.youtube.com/@dqtx760/videos) |
+| 📕 小红书 | [大强同学](https://www.xiaohongshu.com/user/profile/5ce0d3a7000000001202e31b?xhsshare=CopyLink&appuid=5ce0d3a7000000001202e31b&apptime=1715165695) |
+| 💬 公众号 | 微信搜「大强同学」或扫码关注 ↓ |
+
+![](https://gitee.com/da-qiang-classmate/typora/raw/master/image/未命名的设计（2）.webp)

@@ -68,6 +68,7 @@ export interface DiriAPI {
   onHideWindow: (cb: () => void) => () => void;
   onStartRecording: (cb: () => void) => () => void;
   onStopRecording: (cb: () => void) => () => void;
+  getPlatform: () => string;
 }
 
 declare global {

@@ -349,7 +349,7 @@ export class DeepSeekClient extends EventEmitter {
         const parsed = parseDualChannel(assistantContent);
         log(`Tool ack raw: ${assistantContent}`);
         log(`Tool ack speech: ${parsed.speech}`);
-        this.emit("tool_ack", parsed.speech);
+        this.emit("tool_ack", parsed.speech, toolCalls.map((tc) => tc.function.name));
       }
 
       this.conversation.push({

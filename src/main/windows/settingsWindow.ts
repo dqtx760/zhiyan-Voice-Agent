@@ -20,9 +20,9 @@ export function createSettingsWindow(): BrowserWindow {
     minWidth: 900,
     minHeight: 600,
     frame: true,
-    title: "Daisy 设置",
+    title: "知言设置",
     resizable: true,
-    backgroundColor: "#eef2fa",
+    backgroundColor: "#08101d",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 18, y: 18 },
     webPreferences: {

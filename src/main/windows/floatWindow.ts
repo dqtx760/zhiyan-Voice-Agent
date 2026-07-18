@@ -9,14 +9,32 @@ let floatWindow: BrowserWindow | null = null;
 
 let hideTimeout: NodeJS.Timeout | null = null;
 
+function getOrbPosition(): { x: number; y: number } {
+  const display = screen.getPrimaryDisplay();
+  const { x: screenX, y: screenY, width: screenWidth, height: screenHeight } = display.bounds;
+  const x = screenX + Math.round((screenWidth - ORB_SIZE) / 2);
+
+  let y: number;
+  if (process.platform === "win32") {
+    // Windows: position above the taskbar (typically ~40px at bottom)
+    // Use workArea to exclude taskbar, then add a small offset
+    const { height: workHeight } = display.workArea;
+    const taskbarHeight = screenHeight - workHeight;
+    y = screenY + workHeight - ORB_SIZE - 8; // 8px padding above taskbar
+  } else {
+    // macOS: position at top
+    y = screenY - 20;
+  }
+
+  return { x, y };
+}
+
 export function createFloatWindow(): BrowserWindow {
   if (floatWindow && !floatWindow.isDestroyed()) {
     return floatWindow;
   }
 
-  const { x: screenX, y: screenY, width: screenWidth } = screen.getPrimaryDisplay().bounds;
-  const x = screenX + Math.round((screenWidth - ORB_SIZE) / 2);
-  const y = screenY - 20;
+  const { x, y } = getOrbPosition();
 
   floatWindow = new BrowserWindow({
     width: ORB_SIZE,
@@ -45,8 +63,14 @@ export function createFloatWindow(): BrowserWindow {
   // Do not use Electron's system-wide content protection here. It also hides
   // the orb from third-party screen recorders such as Screen Studio. Daisy's
   // own full-screen capture path hides the orb only for that single frame.
-  floatWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  floatWindow.setAlwaysOnTop(true, "screen-saver");
+  if (process.platform === "darwin") {
+    floatWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    floatWindow.setAlwaysOnTop(true, "screen-saver");
+  } else {
+    // On Windows, setVisibleOnAllWorkspaces is not supported
+    // Use setAlwaysOnTop with a simpler level
+    floatWindow.setAlwaysOnTop(true, "floating");
+  }
   floatWindow.setIgnoreMouseEvents(true);
 
   floatWindow.webContents.on("render-process-gone", (_event, details) => {
@@ -82,9 +106,7 @@ export function showFloatWindow(): void {
 
   // 2. Reposition it only if display boundary changed, to avoid blocking display server queries
   try {
-    const { x: screenX, y: screenY, width: screenWidth } = screen.getPrimaryDisplay().bounds;
-    const x = screenX + Math.round((screenWidth - ORB_SIZE) / 2);
-    const y = screenY - 20;
+    const { x, y } = getOrbPosition();
     const currentPos = floatWindow.getPosition();
     if (currentPos[0] !== x || currentPos[1] !== y) {
       floatWindow.setPosition(x, y);

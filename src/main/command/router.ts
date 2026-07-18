@@ -2,10 +2,13 @@ import { exec, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { log, logError } from "../utils/logger";
 import { getBundledBin } from "../config/env";
 
 const execAsync = promisify(exec);
+const isWindows = process.platform === "win32";
+const isMac = process.platform === "darwin";
 
 function runAppleScript(script: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -21,13 +24,25 @@ function runAppleScript(script: string): Promise<string> {
   });
 }
 
+async function runPowerShellCmd(script: string): Promise<string> {
+  try {
+    const { stdout } = await execAsync(
+      `powershell -NoProfile -NonInteractive -Command "${script.replace(/"/g, '\\"')}"`,
+      { timeout: 15000 }
+    );
+    return stdout.trim();
+  } catch (error) {
+    throw new Error(`PowerShell 执行失败: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export interface AppEntry {
   name: string;       // display name without .app
   path: string;        // full path to .app
   aliases: string[];   // lowercase aliases for matching
 }
 
-const APP_DIRS = [
+const APP_DIRS_MAC = [
   "/Applications",
   "/System/Applications",
   "/System/Applications/Utilities",
@@ -43,34 +58,97 @@ function scanApps(): AppEntry[] {
   const apps: AppEntry[] = [];
   const seen = new Set<string>();
 
-  for (const dir of APP_DIRS) {
-    if (!fs.existsSync(dir)) continue;
-    try {
-      const entries = fs.readdirSync(dir);
-      for (const entry of entries) {
-        if (!entry.endsWith(".app")) continue;
-        const fullPath = path.join(dir, entry);
-        const name = entry.replace(/\.app$/, "");
-        const key = name.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
+  if (isMac) {
+    for (const dir of APP_DIRS_MAC) {
+      if (!fs.existsSync(dir)) continue;
+      try {
+        const entries = fs.readdirSync(dir);
+        for (const entry of entries) {
+          if (!entry.endsWith(".app")) continue;
+          const fullPath = path.join(dir, entry);
+          const name = entry.replace(/\.app$/, "");
+          const key = name.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
 
-        const aliases = generateAliases(name);
-        apps.push({ name, path: fullPath, aliases });
+          const aliases = generateAliases(name);
+          apps.push({ name, path: fullPath, aliases });
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+    }
+  } else if (isWindows) {
+    // Windows: scan Start Menu and common install locations
+    const startMenuDirs = [
+      path.join(os.homedir(), "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs"),
+      "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs",
+    ];
+
+    for (const dir of startMenuDirs) {
+      if (!fs.existsSync(dir)) continue;
+      try {
+        scanWindowsShortcuts(dir, apps, seen);
+      } catch {
+        // ignore
+      }
+    }
+
+    // Also scan common install directories
+    const installDirs = [
+      "C:\\Program Files",
+      "C:\\Program Files (x86)",
+      path.join(os.homedir(), "AppData", "Local", "Programs"),
+    ];
+    for (const dir of installDirs) {
+      if (!fs.existsSync(dir)) continue;
+      try {
+        const entries = fs.readdirSync(dir);
+        for (const entry of entries) {
+          const fullPath = path.join(dir, entry);
+          try {
+            const stat = fs.statSync(fullPath);
+            if (stat.isDirectory()) {
+              // Look for .exe files in the directory
+              const exeFiles = fs.readdirSync(fullPath).filter(f => f.endsWith(".exe"));
+              if (exeFiles.length > 0) {
+                const key = entry.toLowerCase();
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  const aliases = generateAliases(entry);
+                  apps.push({ name: entry, path: fullPath, aliases });
+                }
+              }
+            }
+          } catch {
+            // ignore permission errors
+          }
+        }
+      } catch {
+        // ignore
+      }
     }
   }
 
   log(`CommandRouter: scanned ${apps.length} apps`);
-  // Debug: check if specific apps are in cache
-  const debugApps = ["lark", "wechat", "qqmusic"];
-  for (const dbg of debugApps) {
-    const found = apps.find(a => a.name.toLowerCase() === dbg);
-    log(`CommandRouter: cache check "${dbg}" → ${found ? `found (${found.name}, aliases: ${found.aliases.join(",")})` : "NOT FOUND"}`);
-  }
   return apps;
+}
+
+function scanWindowsShortcuts(dir: string, apps: AppEntry[], seen: Set<string>): void {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      scanWindowsShortcuts(fullPath, apps, seen);
+    } else if (entry.name.endsWith(".lnk")) {
+      const name = entry.name.replace(/\.lnk$/, "");
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const aliases = generateAliases(name);
+      apps.push({ name, path: fullPath, aliases });
+    }
+  }
 }
 
 function generateAliases(name: string): string[] {
@@ -84,7 +162,9 @@ function generateAliases(name: string): string[] {
   // Common Chinese names for popular apps
   const cnMap: Record<string, string[]> = {
     "wechat": ["微信"],
+    "weixin": ["微信"],
     "google chrome": ["谷歌浏览器", "chrome", "谷歌", "浏览器chrome"],
+    "chrome": ["谷歌浏览器", "谷歌", "浏览器chrome"],
     "safari": ["safari浏览器", "苹果浏览器"],
     "terminal": ["终端"],
     "finder": ["访达"],
@@ -110,6 +190,7 @@ function generateAliases(name: string): string[] {
     "final cut pro": ["视频剪辑", "fcp", "final cut"],
     "cursor": ["光标编辑器"],
     "visual studio code": ["代码编辑器", "vscode", "vs code", "code"],
+    "code": ["代码编辑器", "vscode", "vs code"],
     "discord": ["迪斯科"],
     "spotify": ["音乐播放器"],
     "notion": ["笔记应用"],
@@ -128,6 +209,7 @@ function generateAliases(name: string): string[] {
     "screenshot": ["截图"],
     "stickies": ["便签", "便利贴"],
     "videofusion-macos": ["剪映", "capcut", "jianying"],
+    "capcut": ["剪映"],
     "qq": ["腾讯qq", "qq聊天"],
     "lark": ["飞书", "larksuite"],
     "codex": ["codex", "openai codex"],
@@ -138,6 +220,7 @@ function generateAliases(name: string): string[] {
     "docker": ["容器"],
     "postman": ["接口测试"],
     "obs": ["直播软件", "录屏"],
+    "obs studio": ["直播软件", "录屏"],
     "claude": ["克劳德"],
     "chatgpt": ["gpt", "chat gpt"],
     "opencode": ["open code", "opencode"],
@@ -145,6 +228,25 @@ function generateAliases(name: string): string[] {
     "baidunetdisk": ["百度网盘", "百度云", "百度云盘"],
     "netease cloudmusic": ["网易云音乐", "网易云"],
     "qq音乐": ["qq音乐"],
+    // Windows-specific aliases
+    "microsoft edge": ["edge", "微软浏览器", "edge浏览器"],
+    "windows terminal": ["终端", "terminal"],
+    "task manager": ["任务管理器"],
+    "file explorer": ["文件管理器", "资源管理器", "我的电脑"],
+    "control panel": ["控制面板"],
+    "settings": ["设置", "系统设置"],
+    "snipping tool": ["截图工具", "截图"],
+    "paint": ["画图", "画图工具"],
+    "word": ["word文档", "微软word"],
+    "excel": ["excel表格", "微软excel"],
+    "powerpoint": ["ppt", "演示文稿", "微软ppt"],
+    "outlook": ["outlook邮箱", "outlook邮件"],
+    "onenote": ["onenote笔记"],
+    "powershell": ["powershell终端"],
+    "cmd": ["命令提示符", "cmd终端"],
+    "windows powershell": ["powershell终端"],
+    "tencent wechat": ["微信"],
+    "feishu": ["飞书"],
   };
 
   const lowerKey = lower;
@@ -430,14 +532,19 @@ export function findKnownSiteHome(name: string): { siteName: string; url: string
     : null;
 }
 
-async function openKnownSiteSearch(search: KnownSiteSearch): Promise<CommandResult> {
-  // This is specifically a website search command, so always navigate the
-  // default browser to the site's own results page.  It does not depend on
-  // an LLM decision or on a native app being installed.
-  try {
+async function openUrlCrossPlatform(url: string): Promise<void> {
+  if (isWindows) {
+    await execAsync(`start "" "${url}"`, { shell: "cmd.exe" });
+  } else {
     await new Promise<void>((resolve, reject) => {
-      execFile("open", [search.url], (error) => error ? reject(error) : resolve());
+      execFile("open", [url], (error) => error ? reject(error) : resolve());
     });
+  }
+}
+
+async function openKnownSiteSearch(search: KnownSiteSearch): Promise<CommandResult> {
+  try {
+    await openUrlCrossPlatform(search.url);
     log(`CommandRouter: opened ${search.siteName} search for "${search.query}"`);
     return { handled: true, action: `search:${search.siteName}:${search.query}` };
   } catch (error) {
@@ -448,9 +555,7 @@ async function openKnownSiteSearch(search: KnownSiteSearch): Promise<CommandResu
 
 async function openKnownSiteHome(site: { siteName: string; url: string }): Promise<CommandResult> {
   try {
-    await new Promise<void>((resolve, reject) => {
-      execFile("open", [site.url], (error) => error ? reject(error) : resolve());
-    });
+    await openUrlCrossPlatform(site.url);
     log(`CommandRouter: opened ${site.siteName} home page`);
     return { handled: true, action: `open-site:${site.siteName}` };
   } catch (error) {
@@ -461,13 +566,17 @@ async function openKnownSiteHome(site: { siteName: string; url: string }): Promi
 
 async function openApp(name: string): Promise<CommandResult> {
   const isBrowserKeyword = ["browser", "默认浏览器", "浏览器", "default_browser", "default browser"].includes(name.trim().toLowerCase());
-  
+
   if (isBrowserKeyword) {
     try {
-      const { getDefaultBrowserBundleId } = require("../control/macos");
-      const bundleId = await getDefaultBrowserBundleId();
-      await execAsync(`open -b "${bundleId}"`);
-      log(`CommandRouter: opened default browser (${bundleId})`);
+      if (isWindows) {
+        await execAsync("start msedge", { shell: "cmd.exe" });
+      } else {
+        const { getDefaultBrowserBundleId } = require("../control/macos");
+        const bundleId = await getDefaultBrowserBundleId();
+        await execAsync(`open -b "${bundleId}"`);
+      }
+      log(`CommandRouter: opened default browser`);
       return { handled: true, action: `open:browser` };
     } catch (e) {
       log(`CommandRouter: failed to open default browser, falling back to matchApp`);
@@ -480,7 +589,15 @@ async function openApp(name: string): Promise<CommandResult> {
     return { handled: false };
   }
   try {
-    await execAsync(`open -a "${app.path}"`);
+    if (isWindows) {
+      if (app.path.endsWith(".lnk")) {
+        await execAsync(`start "" "${app.path}"`, { shell: "cmd.exe" });
+      } else {
+        await runPowerShellCmd(`Start-Process "${app.path}"`);
+      }
+    } else {
+      await execAsync(`open -a "${app.path}"`);
+    }
     log(`CommandRouter: opened ${app.name} (${app.path})`);
     return { handled: true, action: `open:${app.name}` };
   } catch {
@@ -488,28 +605,45 @@ async function openApp(name: string): Promise<CommandResult> {
   }
 }
 
-const BROWSER_APP_NAMES = [
+const BROWSER_APP_NAMES_MAC = [
   "Google Chrome", "Safari", "Firefox", "Microsoft Edge",
   "Opera", "Brave Browser", "Arc", "Vivaldi", "Chromium",
 ];
 
+const BROWSER_PROCESS_NAMES_WIN = [
+  "chrome", "msedge", "firefox", "opera", "brave", "vivaldi",
+];
+
 async function quitAllBrowsers(): Promise<CommandResult> {
   let quitCount = 0;
-  for (const browserName of BROWSER_APP_NAMES) {
-    try {
-      // Check if the app is running before trying to quit
-      const { stdout } = await execAsync(
-        `osascript -e 'tell application "System Events" to (name of every process) contains "${browserName}"'`
-      );
-      if (stdout.trim() === "true") {
-        await execAsync(`osascript -e 'tell application "${browserName}" to quit'`);
+
+  if (isWindows) {
+    for (const procName of BROWSER_PROCESS_NAMES_WIN) {
+      try {
+        await execAsync(`taskkill /IM "${procName}.exe"`, { timeout: 3000 });
         quitCount++;
-        log(`CommandRouter: quit browser ${browserName}`);
+        log(`CommandRouter: quit browser ${procName}`);
+      } catch {
+        // Not running, skip
       }
-    } catch {
-      // App not installed or not running, skip
+    }
+  } else {
+    for (const browserName of BROWSER_APP_NAMES_MAC) {
+      try {
+        const { stdout } = await execAsync(
+          `osascript -e 'tell application "System Events" to (name of every process) contains "${browserName}"'`
+        );
+        if (stdout.trim() === "true") {
+          await execAsync(`osascript -e 'tell application "${browserName}" to quit'`);
+          quitCount++;
+          log(`CommandRouter: quit browser ${browserName}`);
+        }
+      } catch {
+        // App not installed or not running, skip
+      }
     }
   }
+
   if (quitCount > 0) {
     return { handled: true, action: `quit:browsers(${quitCount})` };
   }
@@ -528,6 +662,26 @@ async function quitApp(name: string): Promise<CommandResult> {
     return { handled: false };
   }
 
+  if (isWindows) {
+    // Windows: use taskkill
+    const processName = app.name;
+    try {
+      await execAsync(`taskkill /IM "${processName}.exe"`, { timeout: 3000 });
+      log(`CommandRouter: quit ${app.name} (taskkill)`);
+      return { handled: true, action: `quit:${app.name}` };
+    } catch {
+      try {
+        await execAsync(`taskkill /F /IM "${processName}.exe"`, { timeout: 3000 });
+        log(`CommandRouter: quit ${app.name} (taskkill /F)`);
+        return { handled: true, action: `quit:${app.name}` };
+      } catch {
+        log(`CommandRouter: failed to quit ${app.name}`);
+        return { handled: false };
+      }
+    }
+  }
+
+  // macOS path
   const bundleName = path.basename(app.path, ".app");
 
   // Step 1: Try AppleScript quit (graceful)
@@ -564,14 +718,31 @@ async function quitApp(name: string): Promise<CommandResult> {
 
 async function setVolume(direction: "up" | "down" | "mute"): Promise<CommandResult> {
   try {
-    if (direction === "mute") {
-      await execAsync(`osascript -e 'set volume with output muted'`);
+    if (isWindows) {
+      if (direction === "mute") {
+        await runPowerShellCmd(
+          `(Get-AudioDevice | Where-Object {$_.Type -eq 'Playback'}).Mute = $true`
+        );
+      } else {
+        // Windows volume control via PowerShell
+        const currentVol = await runPowerShellCmd(
+          '(Get-AudioDevice | Where-Object {$_.Type -eq "Playback"}).Volume'
+        );
+        let vol = parseInt(currentVol, 10) || 50;
+        vol = direction === "up" ? Math.min(100, vol + 10) : Math.max(0, vol - 10);
+        await runPowerShellCmd(
+          `(Get-AudioDevice | Where-Object {$_.Type -eq "Playback"}).Volume = ${vol}`
+        );
+      }
     } else {
-      // Get current volume
-      const { stdout } = await execAsync(`osascript -e 'output volume of (get volume settings)'`);
-      let vol = parseInt(stdout.trim(), 10);
-      vol = direction === "up" ? Math.min(100, vol + 10) : Math.max(0, vol - 10);
-      await execAsync(`osascript -e 'set volume ${vol}'`);
+      if (direction === "mute") {
+        await execAsync(`osascript -e 'set volume with output muted'`);
+      } else {
+        const { stdout } = await execAsync(`osascript -e 'output volume of (get volume settings)'`);
+        let vol = parseInt(stdout.trim(), 10);
+        vol = direction === "up" ? Math.min(100, vol + 10) : Math.max(0, vol - 10);
+        await execAsync(`osascript -e 'set volume ${vol}'`);
+      }
     }
     log(`CommandRouter: volume ${direction}`);
     return { handled: true, action: `volume:${direction}` };
@@ -582,12 +753,19 @@ async function setVolume(direction: "up" | "down" | "mute"): Promise<CommandResu
 
 async function controlPlayback(action: "playpause" | "next" | "prev"): Promise<CommandResult> {
   try {
-    const keyMap: Record<string, string> = {
-      playpause: "space",
-      next: "fast forward",
-      prev: "rewind",
-    };
-    await execAsync(`osascript -e 'tell application "System Events" to key code ${action === "playpause" ? "49" : action === "next" ? "123" : "124"}'`);
+    if (isWindows) {
+      // Use PowerShell to send media keys
+      const keyMap: Record<string, string> = {
+        playpause: "{MEDIA_PLAY_PAUSE}",
+        next: "{MEDIA_NEXT_TRACK}",
+        prev: "{MEDIA_PREV_TRACK}",
+      };
+      await runPowerShellCmd(
+        `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${keyMap[action]}')`
+      );
+    } else {
+      await execAsync(`osascript -e 'tell application "System Events" to key code ${action === "playpause" ? "49" : action === "next" ? "123" : "124"}'`);
+    }
     log(`CommandRouter: playback ${action}`);
     return { handled: true, action: `playback:${action}` };
   } catch {
@@ -596,6 +774,24 @@ async function controlPlayback(action: "playpause" | "next" | "prev"): Promise<C
 }
 
 async function setDoNotDisturb(enable: boolean): Promise<CommandResult> {
+  if (isWindows) {
+    // Windows Focus Assist: use registry or PowerShell notification settings
+    try {
+      // Windows 10/11 Focus Assist via registry
+      // 0 = Off, 1 = Priority only, 2 = Alarms only
+      const value = enable ? 2 : 0;
+      await runPowerShellCmd(
+        `Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings' -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -Value ${enable ? 0 : 1} -ErrorAction SilentlyContinue`
+      );
+      log(`CommandRouter: Set Focus Assist to ${enable}`);
+      return { handled: true, action: `dnd:${enable ? "on" : "off"}` };
+    } catch (err) {
+      logError("CommandRouter: Set Focus Assist failed", err);
+      return { handled: false };
+    }
+  }
+
+  // macOS: use AppleScript
   const targetVal = enable ? 1 : 0;
   const script = `
 tell application "System Events"
@@ -643,13 +839,54 @@ end tell
 async function minimizeAllWindowsExcept(exceptName: string): Promise<CommandResult> {
   const app = matchApp(exceptName);
   const keepAppName = app ? app.name : exceptName;
-  
+
+  if (isWindows) {
+    try {
+      // Windows: minimize all windows except the specified one
+      await runPowerShellCmd(`
+        Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Win32 {
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+}
+"@
+        $keepProcess = "${keepAppName}"
+        [Win32]::EnumWindows({
+            param($hwnd, $lParam)
+            if ([Win32]::IsWindowVisible($hwnd)) {
+                $sb = New-Object System.Text.StringBuilder 256
+                [Win32]::GetWindowText($hwnd, $sb, 256) | Out-Null
+                $title = $sb.ToString()
+                if ($title -and $title -notlike "*$keepProcess*" -and $title -ne "Daisy" -and $title -ne "知言") {
+                    [Win32]::ShowWindow($hwnd, 6) | Out-Null  # SW_MINIMIZE
+                }
+            }
+            return $true
+        }, [IntPtr]::Zero)
+      `);
+      log(`CommandRouter: Minimized all windows except ${keepAppName}`);
+      return { handled: true, action: `window:minimize-except:${keepAppName}` };
+    } catch (err) {
+      logError("CommandRouter: Minimize except failed", err);
+      return { handled: false };
+    }
+  }
+
   const script = `
 tell application "System Events"
     set allProcesses to application processes whose visible is true
     repeat with p in allProcesses
         set pName to name of p
-        if pName is not in {"${keepAppName}", "Daisy", "Finder"} then
+        if pName is not in {"${keepAppName}", "Daisy", "知言", "Finder"} then
             try
                 set value of attribute "AXMinimized" of every window of p to true
             end try
@@ -670,7 +907,47 @@ end tell
 async function minimizeApp(appName: string): Promise<CommandResult> {
   const app = matchApp(appName);
   const targetName = app ? app.name : appName;
-  
+
+  if (isWindows) {
+    try {
+      await runPowerShellCmd(`
+        Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Win32 {
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+}
+"@
+        $target = "${targetName}"
+        [Win32]::EnumWindows({
+            param($hwnd, $lParam)
+            if ([Win32]::IsWindowVisible($hwnd)) {
+                $sb = New-Object System.Text.StringBuilder 256
+                [Win32]::GetWindowText($hwnd, $sb, 256) | Out-Null
+                $title = $sb.ToString()
+                if ($title -like "*$target*") {
+                    [Win32]::ShowWindow($hwnd, 6) | Out-Null  # SW_MINIMIZE
+                }
+            }
+            return $true
+        }, [IntPtr]::Zero)
+      `);
+      log(`CommandRouter: Minimized app ${targetName}`);
+      return { handled: true, action: `window:minimize-app:${targetName}` };
+    } catch (err) {
+      logError("CommandRouter: Minimize app failed", err);
+      return { handled: false };
+    }
+  }
+
   const script = `
 tell application "System Events"
     repeat with p in (application processes whose visible is true)
@@ -695,12 +972,85 @@ end tell
 async function splitScreen(leftName: string, rightName: string): Promise<CommandResult> {
   const leftApp = matchApp(leftName);
   const rightApp = matchApp(rightName);
-  
+
   if (!leftApp || !rightApp) {
     log(`CommandRouter: Split screen apps not found: left="${leftName}" right="${rightName}"`);
     return { handled: false };
   }
-  
+
+  if (isWindows) {
+    try {
+      // Windows: use Win+Arrow key combinations
+      // First, activate left app and snap to left
+      await runPowerShellCmd(`
+        Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Win32 {
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    public static readonly IntPtr HWND_TOP = IntPtr.Zero;
+    public const uint SWP_SHOWWINDOW = 0x0040;
+}
+"@
+        $screenWidth = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
+        $screenHeight = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height
+        $halfWidth = [math]::Floor($screenWidth / 2)
+
+        # Find and position left app
+        $leftName = "${leftApp.name}"
+        [Win32]::EnumWindows({
+            param($hwnd, $lParam)
+            if ([Win32]::IsWindowVisible($hwnd)) {
+                $sb = New-Object System.Text.StringBuilder 256
+                [Win32]::GetWindowText($hwnd, $sb, 256) | Out-Null
+                $title = $sb.ToString()
+                if ($title -like "*$leftName*") {
+                    [Win32]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
+                    [Win32]::SetWindowPos($hwnd, [Win32]::HWND_TOP, 0, 0, $halfWidth, $screenHeight, [Win32]::SWP_SHOWWINDOW)
+                    return $false  # Stop enumeration
+                }
+            }
+            return $true
+        }, [IntPtr]::Zero)
+
+        # Find and position right app
+        $rightName = "${rightApp.name}"
+        [Win32]::EnumWindows({
+            param($hwnd, $lParam)
+            if ([Win32]::IsWindowVisible($hwnd)) {
+                $sb = New-Object System.Text.StringBuilder 256
+                [Win32]::GetWindowText($hwnd, $sb, 256) | Out-Null
+                $title = $sb.ToString()
+                if ($title -like "*$rightName*") {
+                    [Win32]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
+                    [Win32]::SetWindowPos($hwnd, [Win32]::HWND_TOP, $halfWidth, 0, $halfWidth, $screenHeight, [Win32]::SWP_SHOWWINDOW)
+                    return $false  # Stop enumeration
+                }
+            }
+            return $true
+        }, [IntPtr]::Zero)
+      `);
+      log(`CommandRouter: Split screen ${leftApp.name} (left) and ${rightApp.name} (right)`);
+      return { handled: true, action: `window:split-screen:${leftApp.name}:${rightApp.name}` };
+    } catch (err) {
+      logError("CommandRouter: Split screen failed", err);
+      return { handled: false };
+    }
+  }
+
+  // macOS split screen
   const script = `
 tell application "Finder"
     set desktopBounds to bounds of window of desktop
@@ -709,7 +1059,6 @@ tell application "Finder"
 end tell
 
 tell application "System Events"
-    -- Left app
     if exists process "${leftApp.name}" then
         set frontmost of process "${leftApp.name}" to true
         try
@@ -717,8 +1066,6 @@ tell application "System Events"
             set value of attribute "AXSize" of window 1 of process "${leftApp.name}" to {(screenWidth / 2), (screenHeight - 23)}
         end try
     end if
-    
-    -- Right app
     if exists process "${rightApp.name}" then
         set frontmost of process "${rightApp.name}" to true
         try
@@ -791,42 +1138,57 @@ export function isSaveClipboardImageToDesktopCommand(text: string): boolean {
 
 async function switchAudioOutput(target: string): Promise<CommandResult> {
   try {
+    if (isWindows) {
+      // Windows: use PowerShell AudioDeviceCmdlets module
+      const psOutput = await runPowerShellCmd(
+        'Get-AudioDevice -List | Where-Object {$_.Type -eq "Playback"} | Select-Object -ExpandProperty Name'
+      );
+      const devices: string[] = psOutput.split("\n").map((l: string) => l.trim()).filter(Boolean);
+
+      if (devices.length === 0) {
+        log("switchAudioOutput: no playback devices found");
+        return { handled: false };
+      }
+
+      const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+      const targetLower = target.toLowerCase();
+      const targetNorm = normalize(target);
+
+      let best = devices.find((d: string) => d.toLowerCase() === targetLower);
+      if (!best) best = devices.find((d: string) => normalize(d) === targetNorm);
+      if (!best) best = devices.find((d: string) => d.toLowerCase().includes(targetLower) || targetLower.includes(d.toLowerCase()));
+      if (!best) best = devices.find((d: string) => normalize(d).includes(targetNorm) || targetNorm.includes(normalize(d)));
+
+      if (!best) {
+        log(`switchAudioOutput: no device matching "${target}"`);
+        return { handled: false };
+      }
+
+      await runPowerShellCmd(`Get-AudioDevice | Where-Object {$_.Name -eq "${best}"} | Set-AudioDevice`);
+      log(`switchAudioOutput: switched to "${best}"`);
+      return { handled: true, action: `audio:切换至 ${best}` };
+    }
+
+    // macOS: use SwitchAudioSource
     const SW = getBundledBin("SwitchAudioSource");
     const { stdout } = await execAsync(`"${SW}" -a -t output`);
     const lines = stdout.split("\n").map(l => l.trim()).filter(Boolean);
-    // The active device has (*) appended; strip it for matching
     const devices = lines.map((l) => l.replace(/\s*\(.*\)\s*$/, "").trim());
     log(`switchAudioOutput: available devices: ${devices.join(", ")}`);
 
-    // Normalize helper: strip spaces for comparison ("SSL2" ↔ "SSL 2")
     const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, "");
     const targetLower = target.toLowerCase();
     const targetNorm = normalize(target);
 
-    // 1. Exact match (case-insensitive)
     let best = devices.find((d) => d.toLowerCase() === targetLower);
+    if (!best) best = devices.find((d) => normalize(d) === targetNorm);
+    if (!best) best = devices.find((d) => d.toLowerCase().includes(targetLower) || targetLower.includes(d.toLowerCase()));
+    if (!best) best = devices.find((d) => normalize(d).includes(targetNorm) || targetNorm.includes(normalize(d)));
 
-    // 2. Normalized match (ignoring spaces)
-    if (!best) {
-      best = devices.find((d) => normalize(d) === targetNorm);
-    }
-
-    // 3. Fuzzy includes match
-    if (!best) {
-      best = devices.find((d) => d.toLowerCase().includes(targetLower) || targetLower.includes(d.toLowerCase()));
-    }
-
-    // 4. Normalized includes match
-    if (!best) {
-      best = devices.find((d) => normalize(d).includes(targetNorm) || targetNorm.includes(normalize(d)));
-    }
-
-    // 5. "声卡"/"音频接口" → try to find a pro audio interface device
     if (!best && /声卡|音频接口|audio\s*interface/i.test(target)) {
       best = devices.find((d) => /SSL|audio|interface|usb|thunderbolt|firewire|rme|focusrite|apollo|motu|ua[ -]|volt/i.test(d));
     }
 
-    // 6. Last resort: substring scoring
     if (!best) {
       const scored = devices
         .map((d) => ({ name: d, score: d.toLowerCase().includes(targetLower) ? d.length : 999 }))
@@ -970,7 +1332,12 @@ export async function tryLocalCommand(text: string): Promise<CommandResult> {
   if (/^(?:电脑|把电脑|笔记本)?\s*(?:锁屏|息屏|锁屏幕|黑屏|锁定屏幕|屏幕关闭|关闭屏幕|休眠屏幕)(?:\s*(?:吧|一下|了))?$/.test(normalized)
     || /^(?:锁屏|息屏|锁屏幕|黑屏)$/.test(normalized)) {
     try {
-      await execAsync("pmset displaysleepnow");
+      if (isWindows) {
+        // Windows: lock screen
+        await execAsync("rundll32.exe user32.dll,LockWorkStation");
+      } else {
+        await execAsync("pmset displaysleepnow");
+      }
       return { handled: true, action: "screen:sleep" };
     } catch {
       return { handled: false };

@@ -1,20 +1,21 @@
 {
   "name": "Daisy",
   "version": "1.5.1",
-  "description": "Daisy：macOS AI 语音助手",
-  "author": "Daisy",
+  "description": "知言：桌面 AI 语音助手",
+  "author": "知言",
   "main": "dist/main/index.js",
   "scripts": {
     "build": "tsc && npm run copy-renderer && npm run build:settings",
     "build:watch": "tsc --watch",
     "build:settings": "vite build --config vite.settings.config.ts",
-    "copy-renderer": "rm -rf dist/renderer && cp -R src/renderer dist/renderer",
+    "copy-renderer": "node scripts/copy-renderer.js",
     "dev": "npm run build && electron .",
     "start": "electron .",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
-    "clean": "rm -rf dist releases",
+    "dist:win": "npm run build && electron-builder --win",
+    "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('releases',{recursive:true,force:true});\"",
     "postinstall": "patch-package"
   },
   "devDependencies": {
@@ -47,7 +48,7 @@
   },
   "build": {
     "appId": "com.daisy.app",
-    "productName": "Daisy",
+    "productName": "知言",
     "directories": {
       "output": "releases"
     },
@@ -81,6 +82,26 @@
           ]
         }
       ]
+    },
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "知言"
     }
   }
 }

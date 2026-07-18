@@ -212,8 +212,16 @@ diriAPI.onTtsPlay((filePath) => {
   currentAudioPath = filePath;
 
   const loadStartTime = performance.now();
-  currentAudio = new Audio("file://" + filePath);
-  logToMain(`[TTS_PERF] Audio Loaded (instantiation took ${(performance.now() - loadStartTime).toFixed(1)}ms): ${filePath}`);
+  // Windows file paths need proper URL formatting
+  let audioUrl = filePath;
+  if (filePath.includes('\\')) {
+    // Windows path: convert backslashes and ensure proper file:/// format
+    audioUrl = 'file:///' + filePath.replace(/\\/g, '/');
+  } else if (!filePath.startsWith('file://')) {
+    audioUrl = 'file://' + filePath;
+  }
+  currentAudio = new Audio(audioUrl);
+  logToMain(`[TTS_PERF] Audio Loaded (instantiation took ${(performance.now() - loadStartTime).toFixed(1)}ms): ${audioUrl}`);
 
   currentAudio.addEventListener("canplay", () => {
     logToMain(`[TTS_PERF] canplay event fired for ${filePath}`);

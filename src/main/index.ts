@@ -21,12 +21,29 @@ import { WakeWordMonitor, VAD } from "./wakeword/monitor";
 import { tryLocalCommand, initCommandRouter } from "./command/router";
 import { log, logError } from "./utils/logger";
 
-{
+const isWindows = process.platform === "win32";
+const isMac = process.platform === "darwin";
+
+// Platform-specific PATH setup
+if (isMac) {
   const pathParts = (process.env.PATH || "").split(":").filter(Boolean);
   for (const p of ["/opt/homebrew/bin", "/usr/local/bin"]) {
     if (!pathParts.includes(p)) pathParts.unshift(p);
   }
   process.env.PATH = pathParts.join(":");
+} else if (isWindows) {
+  // Ensure common Windows tool paths are available
+  const pathParts = (process.env.PATH || "").split(";").filter(Boolean);
+  const extraPaths = [
+    path.join(os.homedir(), "AppData", "Local", "Programs"),
+    "C:\\Program Files\\ffmpeg\\bin",
+    "C:\\Program Files\\Python311",
+    "C:\\Program Files\\Python311\\Scripts",
+  ];
+  for (const p of extraPaths) {
+    if (!pathParts.includes(p)) pathParts.push(p);
+  }
+  process.env.PATH = pathParts.join(";");
 }
 
 const execAsync = promisify(exec);
@@ -35,7 +52,24 @@ const AUTO_HIDE_TIMEOUT_MS = 500;
 const CONVERSATION_EXPIRE_MS = 5 * 60 * 1000; // 5 minutes
 
 function playSound(name: string): void {
-  exec(`afplay /System/Library/Sounds/${name}.aiff &`);
+  if (isMac) {
+    exec(`afplay /System/Library/Sounds/${name}.aiff &`);
+  } else if (isWindows) {
+    // On Windows, use a simple beep or skip system sounds
+    // The TTS and UI feedback handle most audio cues
+    try {
+      const soundMap: Record<string, string> = {
+        Purr: "SystemAsterisk",
+        Frog: "SystemExclamation",
+        Tink: "SystemDefault",
+        Glass: "SystemNotification",
+      };
+      const winSound = soundMap[name] || "SystemDefault";
+      exec(`powershell -NoProfile -Command "(New-Object Media.SoundPlayer 'C:\\Windows\\Media\\${winSound}.wav').PlaySync()"`, { timeout: 3000 });
+    } catch {
+      // Ignore sound errors on Windows
+    }
+  }
 }
 
 let asrSession: AsrSession | WhisperAsrSession | null = null;
@@ -63,9 +97,9 @@ let isScreenLocked = false;
 let activeMutePromise: Promise<void> | null = null;
 
 app.whenReady().then(() => {
-  log("App ready");
+  log(`App ready (platform: ${process.platform})`);
   // Show dock icon on macOS
-  if (process.platform === "darwin") {
+  if (isMac) {
     app.dock?.show();
   }
   // Sync auto-launch setting on startup
@@ -93,11 +127,11 @@ app.on("before-quit", () => {
   wakeWordMonitor?.stop();
   stopTTSCleanup();
   // Clean up TTS temp files
-  const ttsDir = path.join(require("os").tmpdir(), "diri-tts");
+  const ttsDir = path.join(require("os").tmpdir(), "daisy-tts");
   try {
     if (fs.existsSync(ttsDir)) {
       for (const f of fs.readdirSync(ttsDir)) {
-        if (f.startsWith("diri-tts-") && f.endsWith(".mp3")) {
+        if (f.endsWith(".mp3")) {
           fs.unlinkSync(path.join(ttsDir, f));
         }
       }
@@ -110,6 +144,11 @@ app.on("before-quit", () => {
 });
 
 function initialize(): void {
+  // On Windows, always use cloud ASR for question recognition
+  // whisper-cli is only used for wake word detection
+  if (isWindows) {
+    config.whisper.shortcutUseWhisper = false;
+  }
   log("Initializing...");
   log(`ASR configured: ${isAsrConfigured()}, LLM configured: ${isLlmConfigured()}, shortcutUseWhisper: ${config.whisper.shortcutUseWhisper}`);
   createFloatWindow();
@@ -161,11 +200,16 @@ function setupWakeWord(): void {
     setWakeWordCaptureEnabled(false);
     return;
   }
+
   const whisperBin = getBundledBin("whisper-cli");
   let whisperAvailable = fs.existsSync(whisperBin);
   if (!whisperAvailable) {
     try {
-      require("child_process").execSync("which whisper-cli", { stdio: "ignore" });
+      if (isWindows) {
+        require("child_process").execSync("where whisper-cli", { stdio: "ignore" });
+      } else {
+        require("child_process").execSync("which whisper-cli", { stdio: "ignore" });
+      }
       whisperAvailable = true;
     } catch {}
   }
@@ -186,6 +230,12 @@ function setupWakeWord(): void {
       return;
     }
 
+    // A repeated wake word while speaking is an explicit barge-in: stop the
+    // current reply and immediately listen for the user's next request.
+    if (isSpeaking) {
+      log("Wake word detected during speech: interrupting current reply");
+    }
+
     // Abort all current tasks (LLM, TTS, ASR, timers)
     abortAllTasks();
 
@@ -195,7 +245,9 @@ function setupWakeWord(): void {
     showOrb();
     playSound("Purr");
 
-    // Start voice listening mode
+    // Start recording immediately. Waiting for a spoken acknowledgment adds
+    // several seconds before the user can give the actual command.
+    log("Wake word detected: starting voice listening immediately");
     startVoiceListening();
   });
 
@@ -236,6 +288,10 @@ function setupShortcut(): void {
     log("Shortcut released");
     endListening();
   });
+
+  globalShortcut.on("cancel", () => {
+    exitCurrentSession();
+  });
 }
 
 function ensureConversation(): ConversationManager {
@@ -260,6 +316,7 @@ async function tryHandleLocalCommandEarly(text: string): Promise<boolean> {
     log(`Local command handled early: ${result.action || ""}`);
     asrResultConsumed = true;
     isSessionActive = false;
+    voiceWakeMode = false;
     if (safetyNetTimer) {
       clearTimeout(safetyNetTimer);
       safetyNetTimer = null;
@@ -396,6 +453,21 @@ function abortAllTasks(): void {
   unmuteSystemOnly();
 
   log(`abortAllTasks: session ${currentSessionId} (all tasks cleared)`);
+}
+
+function exitCurrentSession(): void {
+  if (!isOrbVisible && !isSessionActive && !voiceWakeMode && !isSpeaking) return;
+
+  log("Escape pressed: cancelling current session and hiding orb");
+  abortAllTasks();
+  updateState("idle");
+  hideOrb();
+
+  // abortAllTasks pauses the monitor to prevent self-interference. Esc is an
+  // explicit exit, so restore background wake-word detection immediately.
+  if (config.wakeWord.enabled && !isScreenLocked) {
+    wakeWordMonitor?.resume();
+  }
 }
 
 function wakeAndStartListening(): void {
@@ -555,7 +627,11 @@ function startVoiceListening(): void {
     asrSession = null;
   }
 
-  asrSession = new WhisperAsrSession();
+  // Use Volcengine ASR on Windows (whisper-cli is only for wake word detection)
+  const useWhisper = config.whisper.shortcutUseWhisper && !isWindows;
+  log(`Voice listening: shortcutUseWhisper=${config.whisper.shortcutUseWhisper}, isWindows=${isWindows}, useWhisper=${useWhisper}`);
+  asrSession = useWhisper ? new WhisperAsrSession() : new AsrSession();
+  log(`Voice listening: using ${useWhisper ? 'Whisper' : 'Volcengine'} ASR`);
   asrSession.on("partial", (text) => {
     if (!voiceWakeMode) return;
     log(`Voice ASR partial: ${text}`);
@@ -622,17 +698,19 @@ function startVoiceListening(): void {
   asrSession.start();
   startRecording();
 
-  // If no speech starts within 3 seconds, end voice listening
+  // If no speech starts within 10 seconds, end voice listening
+  // Give user more time after TTS acknowledgment
   voiceStartSilenceTimer = setTimeout(() => {
     log("Voice start silence timeout (no speech detected), going to idle");
     endVoiceListening();
-  }, 3000);
+  }, 10000);
 }
 
 function endVoiceListening(): void {
   if (!voiceWakeMode) return;
   log("Ending voice listening, sending to ASR");
-  voiceWakeMode = false;
+  // Keep voiceWakeMode true until the ASR final callback arrives. The callback
+  // uses this flag to decide whether to deliver the final transcript.
   if (voiceSilenceTimer) {
     clearTimeout(voiceSilenceTimer);
     voiceSilenceTimer = null;
@@ -672,9 +750,10 @@ function endVoiceListening(): void {
   }, 500);
 
   safetyNetTimer = setTimeout(() => {
-    if (isSessionActive) {
+    if (isSessionActive || voiceWakeMode) {
       log("Voice ASR final timeout (12s), forcing session reset");
       isSessionActive = false;
+      voiceWakeMode = false;
       asrSession = null;
       updateState("idle");
       startAutoHideTimer();
@@ -687,12 +766,13 @@ function handleUserInput(text: string): void {
   asrSession = null;
   isSessionActive = false;
   if (!text.trim()) {
-    log("Empty transcript, going idle");
+    log("[ASR] Empty transcript, going idle");
     updateState("idle");
     startAutoHideTimer();
     return;
   }
 
+  log(`[ASR] User said: "${text}"`);
   addChatEntry("user", text);
 
   // Try local command router first (zero-latency for simple commands)
@@ -701,7 +781,12 @@ function handleUserInput(text: string): void {
       log(`Local command handled: ${result.action || ""}`);
       playSound("Tink");
       updateState("idle");
-      startAutoHideTimer();
+      if (wasWokenByVoice) {
+        log("Voice command handled: continuing to listen");
+        startVoiceListening();
+      } else {
+        startAutoHideTimer();
+      }
       return;
     }
     // Not a local command — proceed to LLM
@@ -730,6 +815,7 @@ function handleLLMRequest(text: string): void {
   const conversation = ensureConversation();
   conversation.addUserMessage(text);
 
+  log(`[LLM] Sending request for: "${text.substring(0, 50)}..."`);
   updateState("thinking");
   currentAiResponse = "";
   toolAckPending = false;
@@ -745,8 +831,14 @@ function handleLLMRequest(text: string): void {
     currentAiResponse += chunk;
   });
 
-  llmClient.on("tool_ack", (ackText: string) => {
+  llmClient.on("tool_ack", (ackText: string, toolNames: string[] = []) => {
     if (sessionId !== currentSessionId) return;
+    const silentAckTools = new Set(["weather_forecast", "get_current_time", "sports_schedule"]);
+    if (toolNames.length > 0 && toolNames.every((name) => silentAckTools.has(name))) {
+      log(`Tool ack suppressed for query tools: ${toolNames.join(", ")}`);
+      updateState("thinking");
+      return;
+    }
     if (hasSpokenToolAck) {
       log(`Tool ack ignored (already spoken once in this session): ${ackText}`);
       return;
@@ -786,7 +878,8 @@ function handleLLMRequest(text: string): void {
     stopSpeaking();
     updateState("idle");
     startAutoHideTimer();
-    conversationManager?.reset();
+    // Don't reset conversation here - keep context for next interaction
+    // conversationManager?.reset();
   });
 
   llmClient.on("done", ({ display: displayText, speech: speechText }: DualChannel) => {
@@ -972,9 +1065,10 @@ async function synthesizeRemaining(chunks: string[], sessionId: number): Promise
 }
 
 function speakResponse(text: string): void {
-  log(`Speaking response, length: ${text.length}`);
-  log(`TTS text: ${text.substring(0, 100)}${text.length > 100 ? "..." : ""}`);
+  log(`[TTS] Speaking response, length: ${text.length}`);
+  log(`[TTS] Text: ${text.substring(0, 100)}${text.length > 100 ? "..." : ""}`);
   if (!text || !text.trim()) {
+    log(`[TTS] Empty text, going idle`);
     updateState("idle");
     startAutoHideTimer();
     return;
@@ -988,10 +1082,12 @@ function speakResponse(text: string): void {
   ttsPlayer = new EdgeTTSPlayer();
 
   ttsPlayer.on("start", () => {
+    log(`[TTS] TTS synthesis started`);
     sendToFloatWindow(IPC_CHANNELS.TTS_START);
   });
 
   ttsPlayer.on("play", (filePath: string) => {
+    log(`[TTS] TTS file ready: ${filePath}`);
     log(`TTS play: ${filePath}`);
     currentPlayingFile = filePath;
     playingTtsSessionId = currentSessionId;
@@ -1082,6 +1178,18 @@ function runAppleScript(script: string): Promise<string> {
   });
 }
 
+async function runPowerShellCmd(script: string): Promise<string> {
+  try {
+    const { stdout } = await execAsync(
+      `powershell -NoProfile -NonInteractive -Command "${script.replace(/"/g, '\\"')}"`,
+      { timeout: 15000 }
+    );
+    return stdout.trim();
+  } catch (error) {
+    throw new Error(`PowerShell 执行失败: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function muteSystemAndPauseMedia(): Promise<void> {
   if (activeMutePromise) {
     return activeMutePromise;
@@ -1089,69 +1197,85 @@ async function muteSystemAndPauseMedia(): Promise<void> {
 
   const muteAction = async () => {
     log("Muting system and pausing Chrome media...");
-    
-    // 1. Pause Chrome playing tabs
-    try {
-      const script = `tell application "Google Chrome"
-      set pausedTabs to {}
-      if it is running then
-          repeat with w in windows
-              repeat with t in tabs of w
-                  try
-                      set isPlaying to execute t javascript "(function() {
-                          var played = false;
-                          function scan(root) {
-                              if (!root) return;
-                              var v = root.querySelectorAll('video, audio');
-                              for (var i = 0; i < v.length; i++) {
-                                  if (!v[i].paused && v[i].muted === false && (typeof v[i].volume !== 'number' || v[i].volume > 0)) {
-                                      v[i].setAttribute('data-diri-paused', 'true');
-                                      v[i].pause();
-                                      played = true;
-                                  }
-                              }
-                              root.querySelectorAll('*').forEach(function(el) {
-                                  if (el.shadowRoot) scan(el.shadowRoot);
-                              });
-                              root.querySelectorAll('iframe').forEach(function(f) {
-                                  try { if (f.contentDocument) scan(f.contentDocument); } catch(e) {}
-                              });
-                          }
-                          scan(document);
-                          return played;
-                      })()"
-                      if isPlaying is true then
-                          set end of pausedTabs to (id of t as string)
-                      end if
-                  end try
-              end repeat
-          end repeat
-      end if
-      return pausedTabs
-  end tell`;
 
-      const stdout = await runAppleScript(script);
-      const trimmed = stdout.trim();
-      if (trimmed) {
-        const newPaused = trimmed.split(",").map(id => id.trim());
-        for (const id of newPaused) {
-          if (!pausedChromeTabs.includes(id)) {
-            pausedChromeTabs.push(id);
+    if (isMac) {
+      // 1. Pause Chrome playing tabs via AppleScript
+      try {
+        const script = `tell application "Google Chrome"
+        set pausedTabs to {}
+        if it is running then
+            repeat with w in windows
+                repeat with t in tabs of w
+                    try
+                        set isPlaying to execute t javascript "(function() {
+                            var played = false;
+                            function scan(root) {
+                                if (!root) return;
+                                var v = root.querySelectorAll('video, audio');
+                                for (var i = 0; i < v.length; i++) {
+                                    if (!v[i].paused && v[i].muted === false && (typeof v[i].volume !== 'number' || v[i].volume > 0)) {
+                                        v[i].setAttribute('data-diri-paused', 'true');
+                                        v[i].pause();
+                                        played = true;
+                                    }
+                                }
+                                root.querySelectorAll('*').forEach(function(el) {
+                                    if (el.shadowRoot) scan(el.shadowRoot);
+                                });
+                                root.querySelectorAll('iframe').forEach(function(f) {
+                                    try { if (f.contentDocument) scan(f.contentDocument); } catch(e) {}
+                                });
+                            }
+                            scan(document);
+                            return played;
+                        })()"
+                        if isPlaying is true then
+                            set end of pausedTabs to (id of t as string)
+                        end if
+                    end try
+                end repeat
+            end repeat
+        end if
+        return pausedTabs
+    end tell`;
+
+        const stdout = await runAppleScript(script);
+        const trimmed = stdout.trim();
+        if (trimmed) {
+          const newPaused = trimmed.split(",").map(id => id.trim());
+          for (const id of newPaused) {
+            if (!pausedChromeTabs.includes(id)) {
+              pausedChromeTabs.push(id);
+            }
           }
+          log(`VolumeControl: Paused Chrome tabs (accumulated): ${pausedChromeTabs.join(", ")}`);
         }
-        log(`VolumeControl: Paused Chrome tabs (accumulated): ${pausedChromeTabs.join(", ")}`);
+      } catch (err) {
+        logError("VolumeControl: Chrome pause failed", err);
       }
-    } catch (err) {
-      logError("VolumeControl: Chrome pause failed", err);
-    }
 
-    // 2. Mute system volume (for other browser/system sounds to ensure 100% silent recording)
-    try {
-      await execAsync("osascript -e 'set volume with output muted'");
-      isSystemMutedByApp = true;
-      log("VolumeControl: Muted system output");
-    } catch (err) {
-      logError("VolumeControl: Mute failed", err);
+      // 2. Mute system volume
+      try {
+        await execAsync("osascript -e 'set volume with output muted'");
+        isSystemMutedByApp = true;
+        log("VolumeControl: Muted system output");
+      } catch (err) {
+        logError("VolumeControl: Mute failed", err);
+      }
+    } else if (isWindows) {
+      // On Windows: mute system volume via PowerShell
+      // Note: Chrome media pause via automation is not feasible on Windows
+      // The microphone recording will handle ambient sound
+      try {
+        await runPowerShellCmd(
+          `(Get-AudioDevice | Where-Object {$_.Type -eq 'Playback'}).Mute = $true`
+        );
+        isSystemMutedByApp = true;
+        log("VolumeControl: Muted system output (Windows)");
+      } catch (err) {
+        log("VolumeControl: Mute failed (Windows), AudioDeviceCmdlets may not be installed. Continuing without mute.");
+        // Don't treat this as a fatal error - TTS should still work
+      }
     }
   };
 
@@ -1170,11 +1294,18 @@ async function unmuteSystemOnly(): Promise<void> {
 
   if (isSystemMutedByApp) {
     try {
-      await execAsync("osascript -e 'set volume without output muted'");
+      if (isMac) {
+        await execAsync("osascript -e 'set volume without output muted'");
+      } else if (isWindows) {
+        await runPowerShellCmd(
+          `(Get-AudioDevice | Where-Object {$_.Type -eq 'Playback'}).Mute = $false`
+        );
+      }
       isSystemMutedByApp = false;
       log("VolumeControl: Unmuted system output");
     } catch (err) {
-      logError("VolumeControl: Unmute failed", err);
+      log("VolumeControl: Unmute failed (Windows), AudioDeviceCmdlets may not be installed. Continuing without unmute.");
+      // Don't treat this as a fatal error
     }
   }
 }
@@ -1185,7 +1316,7 @@ async function restoreMediaOnly(): Promise<void> {
     await activeMutePromise;
   }
 
-  if (pausedChromeTabs.length > 0) {
+  if (pausedChromeTabs.length > 0 && isMac) {
     try {
       const idsString = pausedChromeTabs.map(id => `"${id}"`).join(", ");
       const script = `tell application "Google Chrome"
@@ -1242,6 +1373,10 @@ end tell`;
     } catch (err) {
       logError("VolumeControl: Chrome resume failed", err);
     }
+    pausedChromeTabs = [];
+  } else if (isWindows) {
+    // On Windows, Chrome media pause/resume via AppleScript is not available
+    // Just clear the tracking array
     pausedChromeTabs = [];
   }
 }
@@ -1326,13 +1461,16 @@ function downloadWhisperModel(modelName: string): void {
       handleDownloadError(new Error("重定向次数过多"), modelPath);
       return;
     }
+    log(`[Whisper] Requesting: ${url} (hop ${hops})`);
     https
       .get(url, (response) => {
+        log(`[Whisper] Response status: ${response.statusCode} for ${url}`);
         if (
           (response.statusCode === 301 || response.statusCode === 302 || response.statusCode === 307) &&
           response.headers.location
         ) {
           const redirectUrl = response.headers.location;
+          log(`[Whisper] Redirecting to: ${redirectUrl}`);
           response.resume(); // 消耗掉响应体
           requestWithRedirect(redirectUrl, hops + 1);
           return;
@@ -1344,7 +1482,10 @@ function downloadWhisperModel(modelName: string): void {
         const file = fs.createWriteStream(modelPath);
         handleDownloadResponse(response, file, modelPath, modelName);
       })
-      .on("error", (err) => handleDownloadError(err, modelPath));
+      .on("error", (err) => {
+        logError(`[Whisper] Request error for ${url}`, err);
+        handleDownloadError(err, modelPath);
+      });
   };
 
   requestWithRedirect(modelInfo.url, 0);
@@ -1597,7 +1738,9 @@ function setupIpc(): void {
         config.wakeWord.enabled = cfg.WAKE_WORD_ENABLED === "true";
       }
       if (cfg.SHORTCUT_USE_WHISPER !== undefined) {
-        config.whisper.shortcutUseWhisper = cfg.SHORTCUT_USE_WHISPER === "true";
+        // On Windows, always use cloud ASR for question recognition
+        // whisper-cli is only used for wake word detection
+        config.whisper.shortcutUseWhisper = isWindows ? false : (cfg.SHORTCUT_USE_WHISPER === "true");
       }
       if (cfg.AUTO_LAUNCH !== undefined) {
         config.autoLaunch = cfg.AUTO_LAUNCH === "true";
@@ -1614,6 +1757,9 @@ function setupIpc(): void {
         } else {
           wakeWordMonitor?.stop();
         }
+      } else if (config.wakeWord.enabled && cfg.WAKE_WORD !== undefined) {
+        // Wake word keyword changed, restart the monitor
+        setupWakeWord();
       }
 
       return true;
@@ -1625,14 +1771,25 @@ function setupIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.WHISPER_STATUS, async (_event, modelName?: string) => {
     const modelPath = getWhisperModelPath(modelName);
-    let cliInstalled = false;
-    try {
-      await execAsync("which whisper-cli");
-      cliInstalled = true;
-    } catch { /* not installed */ }
+    const whisperBin = getBundledBin("whisper-cli");
+    let cliInstalled = fs.existsSync(whisperBin);
     if (!cliInstalled) {
       try {
-        cliInstalled = fs.existsSync("/opt/homebrew/bin/whisper-cli");
+        if (isWindows) {
+          await execAsync("where whisper-cli");
+        } else {
+          await execAsync("which whisper-cli");
+        }
+        cliInstalled = true;
+      } catch { /* not installed */ }
+    }
+    if (!cliInstalled) {
+      try {
+        if (isWindows) {
+          cliInstalled = fs.existsSync(path.join(os.homedir(), "AppData", "Local", "Programs", "whisper-cli.exe"));
+        } else {
+          cliInstalled = fs.existsSync("/opt/homebrew/bin/whisper-cli");
+        }
       } catch { /* ignore */ }
     }
     return {
