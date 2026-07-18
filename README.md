@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/readme/daisy-hero.png" alt="知言 Windows 桌面语音助手" width="720" />
+  <img src="assets/readme/zhiyan-hero.png" alt="知言 Windows 桌面语音助手" width="720" />
 </p>
 
 <h1 align="center">知言</h1>
@@ -28,6 +28,12 @@
 知言是面向 Windows 10/11 的语音优先桌面助手。你可以按住快捷键直接说话，也可以通过唤醒词开始对话；简单的应用启动、音量和媒体控制由本地命令路由器直接执行，复杂问题则交给你配置的大模型与工具完成。
 
 用户界面中的产品名称为“知言”。仓库内部仍保留部分 Daisy 的包名、配置文件名和兼容字段，避免升级时丢失既有设置。
+
+## 项目来源与改造说明
+
+本项目基于原项目 [Daisy Voice Agent](https://github.com/forestai123456/Daisy-Voice-Agent) 进行二次开发。原项目主要面向 macOS 使用场景；由于开发者日常使用 Windows，本项目将其改造为适配 Windows 10/11 的版本。
+
+改造内容包括 Windows 应用与系统控制、本地 Whisper 唤醒运行时、Windows 全局快捷键、Windows 安装包构建，以及面向 Windows 用户的设置界面与使用说明。感谢原项目作者及其开源贡献。
 
 ## 能做什么？
 
