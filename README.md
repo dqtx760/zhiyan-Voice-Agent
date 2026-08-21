@@ -152,7 +152,7 @@ assets/
 
 | 平台 | 链接 |
 | --- | --- |
-| 🌐 官网 | [dqtx.cc](https://www.dqtx.cc/) · [742112.xz](https://www.742112.xyz/) |
+| 🌐 官网 | [dqtx.cc](https://www.dqtx.cc/)  |
 | 𝕏 Twitter | [@Derek Zhao](https://x.com/dqtx760) |
 | 📺 B站 | [大强同学_](https://space.bilibili.com/491358682/upload/video) |
 | ▶️ YouTube | [@Derek Zhao](https://www.youtube.com/@dqtx760/videos) |
